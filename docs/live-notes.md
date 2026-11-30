@@ -55,8 +55,11 @@ does it (no extra VRAM).
 
 The summary is named after the transcript page, so naming the live notes
 names both. If you rename the transcript page later ("rename these notes Jelly
-Bean Interview"), she asks whether to rename the summary to match and only does
-it after a yes. Renaming while live notes run keeps the transcript going on the
+Bean Interview", "rename those live notes to ...", "rename it ..."), she asks
+whether to rename the summary to match and only does it after a yes. Saying
+"live notes" or "transcript" renames the last live-notes page even if another
+page is in use now. Questions about what was said ("what did she just say?")
+are answered from the transcript and never looked up on Wikipedia. Renaming while live notes run keeps the transcript going on the
 renamed page.
 
 While live notes run she also sees this summary, so "what have we covered so

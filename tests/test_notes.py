@@ -430,6 +430,15 @@ def test_rename_requests():
     )
     assert note_request("call this page Lighthouse") == NoteRequest("rename", "Lighthouse")
     assert note_request("rename this page to Escape room") == NoteRequest("rename", "Escape room")
+    for said, name in [
+        ("Could you actually name that live notes jelly cat interview?", "jelly cat interview"),
+        ("No, no, can you rename it Jelly Cat Interview?", "Jelly Cat Interview"),
+        ("Could you rename that last live notes to Jellyfish interview?", "Jellyfish interview"),
+        ("rename those live notes to Peanut Butter Tester", "Peanut Butter Tester"),
+        ("rename the transcript Acme call", "Acme call"),
+    ]:
+        assert note_request(said) == NoteRequest("rename", name), said
+    assert note_request("let's call it a day") is None
 
 
 def test_rename_moves_the_file_and_heading(tmp_path):
