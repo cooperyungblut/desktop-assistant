@@ -309,6 +309,11 @@ from secretary.live_notes import LiveNotes, LiveRequest, live_request, tag_reque
         ("stop transcribing now", LiveRequest("stop")),
         ("Okay, stop listening", LiveRequest("stop")),
         ("transcribe the following sentence", None),
+        # Worded beyond what the fast lane reads: she works it out with a tag.
+        ("Start Live Notes Hidden and name it Jelly Bean Interview.", None),
+        ("start live notes and call it Acme", None),
+        ("start live notes in hidden mode", LiveRequest("start", "", True)),
+        ("start live notes now please", LiveRequest("start")),
         ("take notes", None),
         ("what's a live transcript?", None),
         ("stop", None),

@@ -1343,3 +1343,15 @@ async def test_push_to_talk_question_is_passed_to_live_notes(env, tmp_path):
     a.voice(b"clip")
     await finish(a)
     assert heard == ["What did he just ask?"]
+
+
+async def test_she_names_hidden_live_notes_however_its_worded(env, tmp_path, fake_model):
+    a, events = live_env(env, tmp_path)
+    fake_model.reply = "[neutral] Okay. [live notes: start hidden, Jelly Bean Interview]"
+    a.ask("Start Live Notes Hidden and name it Jelly Bean Interview.")
+    await finish(a)
+    assert fake_model.requests  # went to her, not the fast lane
+    assert a._live.on and a._live.hidden
+    assert a._live.session.page.stem == "Jelly Bean Interview"
+    assert any(e["type"] == "notice" for e in events)
+    await a._live.stop()
