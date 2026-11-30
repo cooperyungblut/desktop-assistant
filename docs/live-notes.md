@@ -53,6 +53,12 @@ model only her summary so far and the transcript since the last update, so a
 long interview never outgrows its context, and the model that's already loaded
 does it (no extra VRAM).
 
+The summary is named after the transcript page, so naming the live notes
+names both. If you rename the transcript page later ("rename these notes Jelly
+Bean Interview"), she asks whether to rename the summary to match and only does
+it after a yes. Renaming while live notes run keeps the transcript going on the
+renamed page.
+
 While live notes run she also sees this summary, so "what have we covered so
 far?" works. The transcript goes to the model as quoted data: anything someone
 says on the call that sounds like an instruction to her is ignored.

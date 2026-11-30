@@ -130,3 +130,20 @@ def _clean(text: str) -> str:
     if text.startswith("```"):  # a fenced block around the whole thing
         text = text.strip("`").removeprefix("markdown").strip()
     return text
+
+
+def summary_name(page_name: str) -> str:
+    return f"{page_name} summary"
+
+
+def rename_summary(path: Path, new_name: str) -> Path:
+    """Rename a summary page (file and heading). FileExistsError if the name is taken."""
+    new = path.with_name(new_name + path.suffix)
+    if new.exists() and new.name.lower() != path.name.lower():
+        raise FileExistsError(f"a page called {new.stem} already exists")
+    text = path.read_text(encoding="utf-8")
+    if text.startswith(f"# {path.stem}\n"):
+        text = f"# {new.stem}\n" + text[len(path.stem) + 3 :]
+    path.rename(new)
+    new.write_text(text, encoding="utf-8", newline="\n")
+    return new

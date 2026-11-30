@@ -100,6 +100,10 @@ class Lines(BaseModel):
     live_stopped: str = "Live notes stopped. {lines} on {page}."
     # Added to live_stopped when she's writing a summary. {page} is its page.
     live_summary_coming: str = "My summary will be on {page} in a moment."
+    # After renaming a page that has a live-notes summary. {page} is the new summary name.
+    live_summary_rename_ask: str = "Want me to rename its summary to {page} to match?"
+    live_summary_renamed: str = "Done, the summary is {page} now."
+    live_summary_kept: str = "Okay, the summary keeps its name, {page}."
     live_not_running: str = "I wasn't taking live notes."
     live_failed: str = "I couldn't start live notes: {reason}."
 

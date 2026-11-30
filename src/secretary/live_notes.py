@@ -38,7 +38,7 @@ import numpy as np
 
 from .config import LiveNotesConfig
 from .live_audio import BlockHandler, Chunk, RecentAudio, Segmenter, SoundcardSource
-from .live_summary import LiveSummary
+from .live_summary import LiveSummary, summary_name
 from .llm import ChatModel
 from .notes import _END, _FILLER, _POLITE, Notebook, page_file_name
 from .stt import SttUnavailable, Transcriber
@@ -600,7 +600,7 @@ class LiveNotes:
         self.summary = None
         if not self._config.summary or self._model is None:
             return
-        name = page_file_name(f"{title} summary")
+        name = page_file_name(summary_name(session.page.stem))
         self.summary = LiveSummary(
             self._model,
             self._model_options,
@@ -653,6 +653,11 @@ class LiveNotes:
         """The page started or stopped playing one of her sentences."""
         if self.session is not None:
             self.session.own_speech(speaking, text)
+
+    def page_renamed(self, old: Path, new: Path) -> None:
+        """The transcript page was renamed: keep writing to it under its new name."""
+        if self.session is not None and self.session.page == old:
+            self.session.page = new
 
     def talking_to_her(self, on: bool) -> None:
         """The push-to-talk mic went on or off."""
