@@ -31,6 +31,7 @@ people that you're taking a transcript before you start.
 | "Start live notes" / "Transcribe this call" / "Start transcribing" / "Take notes of this meeting" | Starts on a new page, `Live notes <date> <time>`, opens it in your viewer and says: "Okay, I'm taking live notes on ... Make sure everyone knows the call is being transcribed." |
 | "Start live notes for the Acme interview" | Same, on a page called `Acme interview` |
 | "Start live notes hidden" / "... quietly" / "... in the background" | Starts without a word, hides her window, doesn't open the page, and shows the reminder as a Windows notification instead. Her window comes back when live notes stop |
+| "Start live notes hidden and name it Jelly Bean Interview" (or any other wording with a name) | She picks the name out herself and starts them on that page, hidden if you asked |
 | "Stop live notes" / "Stop transcribing" / "Stop listening" | Writes the last lines and says how many are on the page |
 | Ctrl+Alt+L, or the tray menu | Start / stop (the tray also has "Start live notes, hidden") |
 | The "live" dot on the full page | Click to start / stop; it's red while she's transcribing |
@@ -51,6 +52,12 @@ they stop ("My summary will be on ... in a moment"). Each update sends the chat
 model only her summary so far and the transcript since the last update, so a
 long interview never outgrows its context, and the model that's already loaded
 does it (no extra VRAM).
+
+The summary is named after the transcript page, so naming the live notes
+names both. If you rename the transcript page later ("rename these notes Jelly
+Bean Interview"), she asks whether to rename the summary to match and only does
+it after a yes. Renaming while live notes run keeps the transcript going on the
+renamed page.
 
 While live notes run she also sees this summary, so "what have we covered so
 far?" works. The transcript goes to the model as quoted data: anything someone

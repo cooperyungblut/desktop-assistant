@@ -38,7 +38,7 @@ import numpy as np
 
 from .config import LiveNotesConfig
 from .live_audio import BlockHandler, Chunk, RecentAudio, Segmenter, SoundcardSource
-from .live_summary import LiveSummary
+from .live_summary import LiveSummary, summary_name
 from .llm import ChatModel
 from .notes import _END, _FILLER, _POLITE, Notebook, page_file_name
 from .stt import SttUnavailable, Transcriber
@@ -457,12 +457,20 @@ _STOP = re.compile(
 _HIDDEN = re.compile(
     r"(?:\b(?:and|but)\s+)?(?:\b(?:stay|keep|be|remain)\s+)?(?:in\s+)?"
     r"\b(?:hidden|hide|quietly|silently|in\s+the\s+background|out\s+of\s+sight"
-    r"|(?:without|don't|do\s+not)\s+(?:showing|show|being\s+seen|talking|saying))\b[^,.;]*",
+    r"|(?:without|don't|do\s+not)\s+(?:showing|show|being\s+seen|talking|saying)"
+    r"(?:\s+(?:up|yourself|anything|a\s+word))?)"
+    r"(?:\s+(?:mode|from\s+view|on\s+screen))?\b",
     re.IGNORECASE,
 )
 _NAMED = re.compile(
     r"^[\s,:;-]*(?:on\s+a\s+page\s+)?(?:for|called|named|titled|about)\s+(?:the\s+|my\s+|our\s+)?"
     r"(?P<name>[^.!?]+)",
+    re.IGNORECASE,
+)
+
+
+_NOTHING_MORE = re.compile(
+    r"^[\s,.;:!?-]*(?:(?:and|now|please|for\s+me|right\s+now|mode|in|on)\b[\s,.;:!?-]*)*$",
     re.IGNORECASE,
 )
 
@@ -486,6 +494,10 @@ def live_request(text: str) -> LiveRequest | None:
     named = _NAMED.match(rest)
     name = named["name"].strip(" ,;:-\"'“”") if named else ""
     name = re.sub(r"\s+(?:and|while|please)\s*$", "", name, flags=re.IGNORECASE).strip()
+    if not named and not _NOTHING_MORE.match(rest):
+        # More to it than we read here ("... and name it Jelly Bean Interview"):
+        # she works it out and starts them with a [live notes: ...] tag.
+        return None
     return LiveRequest("start", name, hidden)
 
 
@@ -588,7 +600,7 @@ class LiveNotes:
         self.summary = None
         if not self._config.summary or self._model is None:
             return
-        name = page_file_name(f"{title} summary")
+        name = page_file_name(summary_name(session.page.stem))
         self.summary = LiveSummary(
             self._model,
             self._model_options,
@@ -641,6 +653,11 @@ class LiveNotes:
         """The page started or stopped playing one of her sentences."""
         if self.session is not None:
             self.session.own_speech(speaking, text)
+
+    def page_renamed(self, old: Path, new: Path) -> None:
+        """The transcript page was renamed: keep writing to it under its new name."""
+        if self.session is not None and self.session.page == old:
+            self.session.page = new
 
     def talking_to_her(self, on: bool) -> None:
         """The push-to-talk mic went on or off."""

@@ -1343,3 +1343,100 @@ async def test_push_to_talk_question_is_passed_to_live_notes(env, tmp_path):
     a.voice(b"clip")
     await finish(a)
     assert heard == ["What did he just ask?"]
+
+
+async def test_she_names_hidden_live_notes_however_its_worded(env, tmp_path, fake_model):
+    a, events = live_env(env, tmp_path)
+    fake_model.reply = "[neutral] Okay. [live notes: start hidden, Jelly Bean Interview]"
+    a.ask("Start Live Notes Hidden and name it Jelly Bean Interview.")
+    await finish(a)
+    assert fake_model.requests  # went to her, not the fast lane
+    assert a._live.on and a._live.hidden
+    assert a._live.session.page.stem == "Jelly Bean Interview"
+    assert any(e["type"] == "notice" for e in events)
+    await a._live.stop()
+
+
+def _summary_page(dir, name, text="## Topics\n- jelly beans"):
+    dir.mkdir(parents=True, exist_ok=True)
+    page = dir / f"{name} summary.md"
+    page.write_text(f"# {name} summary\n\n{text}\n", encoding="utf-8")
+    return page
+
+
+async def test_renaming_live_notes_asks_before_renaming_the_summary(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    notes = tmp_path / "notes"
+    a._notebook.new_page("Live notes 2026-11-15 1402")
+    old = _summary_page(notes, "Live notes 2026-11-15 1402")
+    a.ask("rename these notes Jelly Bean Interview")
+    await finish(a)
+    assert a.history[-1].content == (
+        "Renamed it to Jelly Bean Interview. "
+        "Want me to rename its summary to Jelly Bean Interview summary to match?"
+    )
+    assert old.exists()  # not before a yes
+    a.ask("yes please")
+    await finish(a)
+    assert a.history[-1].content == "Done, the summary is Jelly Bean Interview summary now."
+    new = notes / "Jelly Bean Interview summary.md"
+    assert not old.exists()
+    assert new.read_text(encoding="utf-8").startswith("# Jelly Bean Interview summary\n")
+
+
+async def test_saying_no_keeps_the_summary_name(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    notes = tmp_path / "notes"
+    a._notebook.new_page("Call")
+    old = _summary_page(notes, "Call")
+    a.ask("rename these notes Big Call")
+    await finish(a)
+    a.ask("no")
+    await finish(a)
+    assert a.history[-1].content == "Okay, the summary keeps its name, Call summary."
+    assert old.exists()
+
+
+async def test_no_summary_no_question(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    a._notebook.new_page("Groceries")
+    a.ask("rename these notes Shopping")
+    await finish(a)
+    assert a.history[-1].content == "Renamed it to Shopping."
+    assert a._summary_offer is None
+
+
+async def test_renaming_during_live_notes_keeps_the_transcript_going(env, tmp_path, fake_model):
+    import time
+
+    import numpy as np
+
+    from tests.test_live_notes import phrase, silence
+
+    a, _ = live_env(env, tmp_path)
+    a._live._transcriber.texts = {1: "Hello there."}
+    session = await a._live.start("Call")
+    fake_model.reply = "[neutral] Sure. [rename page: Jelly Bean Interview]"
+    a.ask("let's call this one the jelly bean interview instead")
+    await finish(a)
+    assert session.page.stem == "Jelly Bean Interview"
+    mic = session._sources[0]
+    mic.play(np.concatenate([phrase(0.1), silence(1)]), time.time() - 5)
+    await a._live.stop()
+    text = (tmp_path / "notes" / "Jelly Bean Interview.md").read_text(encoding="utf-8")
+    assert "**You:** Hello there." in text
+    assert not (tmp_path / "notes" / "Call.md").exists()
+
+
+async def test_live_summary_follows_a_rename_after_a_yes(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    a._live._model = fake_model
+    await a._live.start("Call")
+    assert a._live.summary.page.stem == "Call summary"
+    a.ask("rename these notes Jelly Bean Interview")
+    await finish(a)
+    assert a.history[-1].content.endswith("Jelly Bean Interview summary to match?")
+    a.ask("yes")
+    await finish(a)
+    assert a._live.summary.page.name == "Jelly Bean Interview summary.md"
+    await a._live.stop()
