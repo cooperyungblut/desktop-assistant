@@ -422,3 +422,41 @@ async def test_stopping_never_cuts_off_a_line_being_written(notebook, tmp_path):
     await s.stop()
     assert [line.split("** ", 1)[1] for line in page_lines(page)] == ["First.", "Second."]
     assert len(s.lines) == 2
+
+
+async def test_what_you_say_to_her_on_push_to_talk_is_left_out(notebook, tmp_path):
+    s, (mic, computer) = session(
+        notebook,
+        {
+            1: "So what's your biggest strength?",
+            2: "Juniper, what did he just ask?",
+            3: "Probably debugging.",
+        },
+    )
+    page = tmp_path / "notes" / "PTT.md"
+    await s.start(page)
+    now = time.time() - 20
+    computer.play(np.concatenate([phrase(0.1, 2), silence(1)]), now - 8)
+    s._clock = lambda: now  # the mic button goes on...
+    s.talking_to_her(True)
+    mic.play(np.concatenate([phrase(0.2, 2), silence(1)]), now - 0.1)
+    s._clock = lambda: now + 2.5  # ...and off after the question
+    s.talking_to_her(False)
+    s._clock = time.time
+    mic.play(np.concatenate([silence(3), phrase(0.3), silence(1)]), now + 3)
+    await s.stop()
+    assert [line.split("] ", 1)[1] for line in page_lines(page)] == [
+        "**Computer:** So what's your biggest strength?",
+        "**You:** Probably debugging.",
+    ]
+
+
+async def test_a_mic_line_that_repeats_your_question_is_left_out(notebook, tmp_path):
+    # The mic timing was off, but push-to-talk heard the same words.
+    s, (mic, _) = session(notebook, {2: "what did he just ask"})
+    page = tmp_path / "notes" / "PTT2.md"
+    await s.start(page)
+    mic.play(np.concatenate([phrase(0.2, 2), silence(1)]), time.time() - 6)
+    s.heard_question("Juniper, what did he just ask?")
+    await s.stop()
+    assert not page.exists() or page_lines(page) == []

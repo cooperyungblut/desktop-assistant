@@ -313,6 +313,8 @@ class Assistant:
             return
         log.info("Transcribed %d bytes in %.1f s", len(audio), time.perf_counter() - start)
         await self._emit({"type": "transcript", "text": text})
+        if self._live is not None:
+            self._live.heard_question(text)  # for her, not for the live transcript
         if text:
             await self._answer(text, pictures)
 
@@ -642,6 +644,11 @@ class Assistant:
             await self._emit({"type": "notice", "text": text})
             return None
         return lines.live_started.format(page=session.page.stem)
+
+    def talking_to_her(self, on: bool) -> None:
+        """The push-to-talk mic went on or off (left out of live notes)."""
+        if self._live is not None:
+            self._live.talking_to_her(on)
 
     def own_speech(self, speaking: bool, text: str = "") -> None:
         """The page started or finished playing one of her sentences."""

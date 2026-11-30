@@ -1326,3 +1326,20 @@ async def test_voice_with_a_picture_looks_at_it(env, fake_model):
     a.voice(b"audio", [_pic()])
     await finish(a)
     assert fake_model.requests[-1][-1]["images"] == [PIC_B64]
+
+
+async def test_push_to_talk_question_is_passed_to_live_notes(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    heard = []
+    a._live.heard_question = heard.append
+
+    class Ears:
+        available = True
+
+        async def transcribe(self, audio, hints=None):
+            return "What did he just ask?"
+
+    a._transcriber = Ears()
+    a.voice(b"clip")
+    await finish(a)
+    assert heard == ["What did he just ask?"]
