@@ -7,6 +7,7 @@ Client -> server messages:
     {"type": "stop"}
     {"type": "live_notes", "action": "start" | "stop", "hidden": bool}
     {"type": "speaking", "on": bool, "text": "..."}   her speech started/ended playing
+    {"type": "push_to_talk", "on": bool}   the mic for talking to her went on/off
 """
 
 from __future__ import annotations
@@ -210,6 +211,8 @@ def create_app(config: AppConfig) -> FastAPI:
                     assistant.stop()
                 elif kind == "live_notes":
                     assistant.live_command(str(msg.get("action")), bool(msg.get("hidden")))
+                elif kind == "push_to_talk":
+                    assistant.talking_to_her(bool(msg.get("on")))
                 elif kind == "speaking":
                     assistant.own_speech(bool(msg.get("on")), str(msg.get("text", ""))[:2000])
         except WebSocketDisconnect:

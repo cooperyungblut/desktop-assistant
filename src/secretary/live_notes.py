@@ -54,6 +54,9 @@ PROMPT_CHARS = 200  # how much of the previous text Whisper gets as context
 # Her own speech, padded for the browser's playback delay and room echo.
 OWN_SPEECH_LEAD = 0.3
 OWN_SPEECH_TAIL = 0.6
+# The push-to-talk mic, padded the same way (the mic opens a moment after the key).
+TO_HER_LEAD = 0.3
+TO_HER_TAIL = 0.5
 
 
 class LiveNotesUnavailable(RuntimeError):
@@ -160,6 +163,9 @@ class LiveSession:
         self._writing = asyncio.Lock()
         # Her own sentences as they played: (start, end or None while playing, text).
         self._own: list[tuple[float, float | None, str]] = []
+        # When the push-to-talk mic was on (you talking to her, not to the call),
+        # and what she heard: (start, end or None while on, text).
+        self._to_her: list[tuple[float, float | None, str]] = []
 
     @property
     def running(self) -> bool:
@@ -255,7 +261,7 @@ class LiveSession:
             except Exception:
                 log.exception("live transcription failed")
                 continue
-            if not text or self._is_own_voice(chunk, text):
+            if not text or self._is_own_voice(chunk, text) or self._is_to_her(chunk, text):
                 continue
             self._heard[chunk.source] = f"{self._heard.get(chunk.source, '')} {text}"[-1000:]
             line = Line(
@@ -293,6 +299,41 @@ class LiveSession:
                 return True
         return False
 
+    def talking_to_her(self, on: bool) -> None:
+        """The push-to-talk mic went on or off: what you say then is for her."""
+        now = self._clock()
+        if self._to_her and self._to_her[-1][1] is None:
+            start, _, said = self._to_her[-1]
+            self._to_her[-1] = (start, now + TO_HER_TAIL, said)
+        if on:
+            self._to_her.append((now - TO_HER_LEAD, None, ""))
+        self._to_her = [t for t in self._to_her if t[1] is None or t[1] > now - 120]
+
+    def heard_question(self, text: str) -> None:
+        """What push-to-talk heard, so a mic line that repeats it is left out
+        even if the timing was off. Held lines are checked again before writing."""
+        if not text:
+            return
+        if self._to_her:
+            start, end, _ = self._to_her[-1]
+            self._to_her[-1] = (start, end, text)
+        else:
+            now = self._clock()
+            self._to_her.append((now - 30, now, text))
+
+    def _is_to_her(self, chunk: Chunk | Line, text: str) -> bool:
+        if chunk.source != "mic":
+            return False
+        seconds = max(chunk.end - chunk.start, 0.01)
+        for start, end, said in self._to_her:
+            end = self._clock() if end is None else end
+            overlap = min(end, chunk.end) - max(start, chunk.start)
+            if overlap >= 0.4 * seconds:
+                return True
+            if said and chunk.start <= end + 5 and chunk.end >= start - 5 and is_echo(text, said):
+                return True
+        return False
+
     async def _ticker(self) -> None:
         while not self._stopping:
             await asyncio.sleep(self._tick)
@@ -310,7 +351,11 @@ class LiveSession:
             now = self._clock()
             # Mic lines that only repeat the call go first, before they can join
             # a real line of yours.
-            self._held = [h for h in self._held if not (h.source == "mic" and self._echoes(h))]
+            self._held = [
+                h
+                for h in self._held
+                if not (h.source == "mic" and (self._echoes(h) or self._is_to_her(h, h.text)))
+            ]
             self._held.sort(key=lambda line: line.start)
             while self._held:
                 line = self._held[0]
@@ -596,6 +641,15 @@ class LiveNotes:
         """The page started or stopped playing one of her sentences."""
         if self.session is not None:
             self.session.own_speech(speaking, text)
+
+    def talking_to_her(self, on: bool) -> None:
+        """The push-to-talk mic went on or off."""
+        if self.session is not None:
+            self.session.talking_to_her(on)
+
+    def heard_question(self, text: str) -> None:
+        if self.session is not None:
+            self.session.heard_question(text)
 
     async def _line_added(self, line: Line, label: str) -> None:
         await self._emit({"type": "live_line", "label": label, "text": line.text})

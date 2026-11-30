@@ -304,12 +304,15 @@ const ptt = new PushToTalk({
     player.unlock();
     stopTalking(); // talking over her interrupts her, like a real conversation
     els.mic.classList.add("live");
+    // Talking to her isn't part of the call: live notes leave it out.
+    if (liveOn) send({ type: "push_to_talk", on: true });
     els.mic.setAttribute("aria-pressed", "true");
     els.caption.textContent = mode === "toggle"
       ? "Listening… (click the mic or pause to finish)"
       : "Listening…";
   },
   onStop() {
+    if (liveOn) send({ type: "push_to_talk", on: false });
     els.mic.classList.remove("live");
     els.mic.setAttribute("aria-pressed", "false");
     if (els.caption.textContent.startsWith("Listening…")
