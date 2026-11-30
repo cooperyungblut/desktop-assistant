@@ -78,11 +78,13 @@ _NEW_PAGE = re.compile(
 )
 # "rename these notes Haunted House", "call this page Escape room"
 _RENAME = re.compile(
-    rf"^\s*{_FILLER}{_POLITE}"
+    rf"^\s*(?:(?:oh|no|actually|wait)\b[\s,.!]*)*{_FILLER}{_POLITE}(?:actually\s+|just\s+|also\s+)?"
     r"(?:(?:we(?:'ll|’ll|\s+will)|let(?:'s|’s|s)?(?:\s+us)?|i\s+want\s+to)\s+)?"
-    r"(?:rename|retitle|call|name|title)\s+(?:these|this|the|my|our)\s+"
-    r"(?:(?:current|open|active)\s+)?"
-    r"(?:notes?(?:\s+(?:page|file))?|page|file|notepad)"
+    r"(?:(?:rename|retitle|call|name|title)\s+(?:these|this|that|those|the|my|our)\s+"
+    r"(?:(?:current|open|active|last|latest)\s+)?(?:live\s+)?"
+    r"(?:notes?(?:\s+(?:page|file))?|page|file|notepad|transcript)"
+    # "rename it Jelly Cat Interview" (not "call it a day")
+    r"|(?:rename|retitle)\s+it)"
     r"(?:[\s,:]+(?:to|as))?[\s,:]+(?P<name>.+)$",
     re.IGNORECASE | re.DOTALL,
 )

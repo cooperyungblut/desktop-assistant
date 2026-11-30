@@ -1440,3 +1440,41 @@ async def test_live_summary_follows_a_rename_after_a_yes(env, tmp_path, fake_mod
     await finish(a)
     assert a._live.summary.page.name == "Jelly Bean Interview summary.md"
     await a._live.stop()
+
+
+async def test_rename_those_live_notes_finds_the_live_page(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    await a._live.start("Testing")
+    await a._live.stop()
+    a._notebook.new_page("Groceries")  # another page in use since
+    a.ask("Oh, could you actually rename those live notes to Peanut Butter Tester?")
+    await finish(a)
+    notes = tmp_path / "notes"
+    assert (notes / "Peanut Butter Tester.md").exists()
+    assert (notes / "Groceries.md").exists() and not (notes / "Testing.md").exists()
+
+
+async def test_questions_about_the_call_skip_wikipedia(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    wiki = FakeWiki()
+    a._wiki = wiki
+    await a._live.start("Call")
+    a.ask("What did she just say?")
+    await finish(a)
+    assert wiki.questions == []
+    a.ask("Who is Nicolas Cage?")
+    await finish(a)
+    assert wiki.questions  # other questions are still looked up
+    await a._live.stop()
+
+
+async def test_after_stopping_she_knows_which_page_the_live_notes_are_on(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    a._live._model = fake_model
+    await a._live.start("Testing")
+    await a._live.stop()
+    a.ask("hi")
+    await finish(a)
+    live = next(m["content"] for m in fake_model.requests[-1] if "Live notes are" in m["content"])
+    assert 'last live notes were on the page "Testing"' in live
+    assert '"Testing summary"' in live and "never rename the summary yourself" in live

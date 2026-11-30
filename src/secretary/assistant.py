@@ -34,6 +34,7 @@ import base64
 import datetime as dt
 import logging
 import random
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
@@ -86,6 +87,13 @@ from .vocabulary import speech_hints
 from .watcher import BriefScanner
 
 log = logging.getLogger(__name__)
+# "what did she just say?", "what was he asking about?"
+_ABOUT_SPEECH = re.compile(
+    r"\b(?:said|say|saying|says|ask|asked|asking|mention(?:ed|ing)?|talk(?:ed|ing)?\s+about"
+    r"|told|tell(?:ing)?\s+(?:me|us|him|her|them)|question)\b",
+    re.IGNORECASE,
+)
+_LIVE_NOTES_WORDS = re.compile(r"\blive\s+notes?\b|\btranscript", re.IGNORECASE)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -144,6 +152,7 @@ class Assistant:
         # After a renamed page with a live-notes summary: (summary file, the name
         # it would get, when she asked "rename the summary too?").
         self._summary_offer: tuple[Path, str, float] | None = None
+        self._turn_text = ""  # what you just said or typed
 
         self.briefs: dict[str, Brief] = {}
         self.current: Brief | None = None
@@ -333,6 +342,7 @@ class Assistant:
             return
         if not text:
             return
+        self._turn_text = text
         if await self._summary_rename_turn(text):
             return
         if await self._live_turn(text):
@@ -465,6 +475,8 @@ class Assistant:
         isn't one to look up."""
         if self._wiki is None or (request := lookup_request(text)) is None:
             return None
+        if self._about_the_call(text):
+            return None  # "what did she just say?": the transcript answers that
         started = time.perf_counter()
         last_reply = next(
             (t.content for t in reversed(self.history) if t.role == "assistant"), None
@@ -713,11 +725,39 @@ class Assistant:
         if self._live is not None:
             self._live.own_speech(speaking, text)
 
+    def _about_the_call(self, text: str) -> bool:
+        """A question about what was said, with a live transcript in use."""
+        live, notebook = self._live, self._notebook
+        if live is None or live.session is None or notebook is None:
+            return False
+        if not live.on and notebook.current_page() != live.session.page:
+            return False
+        return bool(_ABOUT_SPEECH.search(text))
+
+    def _to_live_page(self, text: str) -> None:
+        """ "Rename those live notes ...": the last live-notes page, whatever page
+        is in use now."""
+        live, notebook = self._live, self._notebook
+        if live is None or live.session is None or live.session.page is None:
+            return
+        if _LIVE_NOTES_WORDS.search(text) and live.session.page.is_file():
+            notebook._current = live.session.page
+
     def _live_for_prompt(self) -> str | None:
         if self._live is None or not self._live.enabled:
             return None
         if not self._live.on:
-            return "off"
+            session = self._live.session
+            if session is None or session.page is None:
+                return "off"
+            text = f'off. The last live notes were on the page "{session.page.stem}"'
+            if self._live.summary is not None:
+                text += f' (her summary of them: "{self._live.summary.page.stem}")'
+            return (
+                text + ". To rename the live notes, rename that page with "
+                "[rename page: new name]; the app then offers to rename the summary, "
+                "so never rename the summary yourself"
+            )
         session = self._live.session
         since = dt.datetime.fromtimestamp(session.started).strftime("%H:%M")
         text = f'on since {since}, writing to the page "{session.page.stem}"'
@@ -834,6 +874,7 @@ class Assistant:
                     if not await asyncio.to_thread(notebook.mark_used, action.text, True, True):
                         return lines.note_uncross_missing.format(what=action.text)
                 elif action.kind == "rename_page":
+                    self._to_live_page(self._turn_text)
                     old = notebook.current_page()
                     try:
                         page = await asyncio.to_thread(notebook.rename, action.text)
@@ -917,6 +958,7 @@ class Assistant:
                     line += " " + lines.note_open_failed.format(viewer=notebook.viewer)
             elif request.kind == "rename":
                 try:
+                    self._to_live_page(text)
                     old = notebook.current_page()
                     page = await asyncio.to_thread(notebook.rename, request.text)
                     line = lines.note_renamed.format(page=page.stem)
