@@ -26,6 +26,8 @@ error. Run everything in PowerShell from the repo folder.
    uv run python scripts/drop_sample.py
    ```
    **Check:** it prints `Dropped ...\data\inbox\briefs\<today>_morning.md`.
+   Briefs are off in the example config: in `config.yaml`, set
+   `enabled: true` under `briefs:` so she picks the sample up.
 4. Avatar: download a VRM from VRoid Hub (see `web/models/README.md`) and save
    it as `web\models\avatar.vrm`.
 5. Run, text-only for now:
@@ -72,7 +74,7 @@ error. Run everything in PowerShell from the repo folder.
 2. Update the scheduled tasks with the blocks in
    `docs/scheduled-task-prompts.md`, then use **Run now** on one of them.
 3. In `config.yaml`, set `secretary_dir` to the synced folder, e.g.
-   `secretary_dir: "G:/My Drive/Secretary"`.
+   `secretary_dir: "G:/My Drive/Secretary"`, and `enabled: true` under `briefs:`.
 4. Drop a sample brief into the real folder to test the sync path:
    ```powershell
    uv run python scripts/drop_sample.py --inbox "G:/My Drive/Secretary"

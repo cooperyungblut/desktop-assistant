@@ -94,3 +94,11 @@ def test_ask_passes_pictures_through_and_reports_unreadable_ones(tmp_path, monke
     assert asked[0][0] == "what's this?"
     assert [p.mime for p in asked[0][1]] == ["image/png"]
     assert asked[1] == ("and this?", [])
+
+
+def test_briefs_off_unless_a_folder_is_set(tmp_path):
+    assert AppConfig().briefs_on is False
+    assert AppConfig(secretary_dir=tmp_path).briefs_on is True
+    assert AppConfig(secretary_dir=tmp_path, briefs={"enabled": False}).briefs_on is False
+    on = AppConfig(briefs={"enabled": True})
+    assert on.briefs_on is True and on.briefs_dir.parts[-3:] == ("data", "inbox", "briefs")

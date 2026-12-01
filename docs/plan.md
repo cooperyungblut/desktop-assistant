@@ -159,6 +159,26 @@ Chunk 2:
   Google Calendar only after a yes (docs/calendar.md)
 - [ ] **Cooper:** Google Cloud setup and first real event (docs/calendar.md)
 
+## v1.0 ✅
+
+Added after Milestone 4: offline Wikipedia, notes ("write that down"), live
+notes (word-for-word call transcripts with a running summary), and pictures
+pasted into the chat. Daily briefs became optional (off by default) with a
+made-up sample to try them.
+
+## After v1.0
+
+In rough order:
+
+1. "Expand on that": go deeper on something she just said or a line in the notes.
+2. Global hold-to-talk (native keyboard hook in the desktop shell).
+3. Wake word (Milestone 5 below), with a short in-memory audio buffer so a
+   bare "write that down" saves what was just said.
+4. Translation, Spanish and Italian (multilingual Whisper; Kokoro has both).
+5. Screen look, with the same vision model as pasted pictures.
+6. Free web search (self-hosted SearXNG or a free API tier) for current facts.
+7. Hosted version, in its own repo: hosted model to free VRAM, live vision.
+
 ## Milestone 5: wake word (~1–2 chunks)
 
 - openWakeWord (runs on CPU, custom "hey Juniper" model trainable from
@@ -181,12 +201,6 @@ Chunk 2:
 - Direct Claude API escalation with a hard monthly spending cap.
 - Custom VRoid Studio avatar.
 - Package as a single installer.
-- Hold-to-talk from any app (native keyboard hook in the desktop shell).
-- Local Wikipedia she can look things up in, so she can answer general
-  questions, still in character. Likely an offline dump (Kiwix ZIM or a
-  trimmed text export) with a small local search index, and the matching
-  passages added to the prompt like the brief is. Must say "I don't know"
-  when the article doesn't cover it, same as the brief rules.
 - Live screen watching with commentary, up to a gaming partner that reacts
   to what's happening. Needs a local vision model on the 16 GB GPU next to
   the chat model, so it's a VRAM budget question first; screenshots stay on

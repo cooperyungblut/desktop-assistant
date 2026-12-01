@@ -82,7 +82,8 @@ def create_app(config: AppConfig) -> FastAPI:
     transcriber = make_transcriber(config.stt)
     calendar = make_calendar(config.calendar)
     wiki = make_wiki(config.wiki)
-    config.escalations_dir.mkdir(parents=True, exist_ok=True)
+    if config.briefs_on:
+        config.escalations_dir.mkdir(parents=True, exist_ok=True)
     notebook = Notebook(config.notes)
     live = LiveNotes(
         config.live_notes,
@@ -112,9 +113,12 @@ def create_app(config: AppConfig) -> FastAPI:
         wiki_timeout=config.wiki.timeout_seconds,
         wiki_notice_after=config.wiki.notice_after_seconds,
         wiki_mention_source=config.wiki.mention_source,
+        briefs_enabled=config.briefs_on,
     )
 
     async def poll_forever() -> None:
+        if not config.briefs_on:
+            return
         while True:
             try:
                 await assistant.poll()
@@ -156,7 +160,10 @@ def create_app(config: AppConfig) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        log.info("Watching %s", config.briefs_dir)
+        if config.briefs_on:
+            log.info("Watching %s", config.briefs_dir)
+        else:
+            log.info("Daily briefs are off (set briefs: enabled: true in config.yaml)")
         if not await model.is_available():
             log.warning(
                 "Ollama model %r not available at %s. Run: ollama pull %s",
