@@ -439,6 +439,8 @@ def test_rename_requests():
     ]:
         assert note_request(said) == NoteRequest("rename", name), said
     assert note_request("let's call it a day") is None
+    # The summary is a different page: she works out which one.
+    assert note_request("Could you rename the Live Notes Summary to Markiplier Live Notes?") is None
 
 
 def test_rename_moves_the_file_and_heading(tmp_path):

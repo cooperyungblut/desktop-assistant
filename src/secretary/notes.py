@@ -238,8 +238,9 @@ def note_request(text: str, name: str | None = None) -> NoteRequest | None:
             return NoteRequest("used")
         topic = topic_words(what)
         return NoteRequest("used", " ".join(w for w in _words(what) if w in topic))
-    if m := _RENAME.match(command):
-        # Not clean_note: a page can be called "This One".
+    if (m := _RENAME.match(command)) and not re.match(r"summar(?:y|ies)\b", m["name"], re.I):
+        # Not clean_note: a page can be called "This One". "Rename the live
+        # notes summary to ..." is about the summary page: she handles that.
         return NoteRequest("rename", m["name"].strip().rstrip(".?!").strip())
     if m := _NEW_PAGE.match(command) or _NAMED_PAGE.match(command):
         name = clean_note(m["name"]).rstrip("?!")

@@ -39,8 +39,11 @@ people that you're taking a transcript before you start.
 
 While live notes run, their page is the page in use: "what did he just ask?"
 is answered from the transcript, and "write that down: ..." adds your own note
-between the transcript lines. Her own voice is left out of the transcript (the
-page tells the app when she's speaking).
+between the transcript lines. She reads "You" lines as you and "Computer" lines
+as everyone else, so "he", "she" and "they" mean the other side. Her own voice
+is left out of the transcript: the page tells the app when she's speaking, and
+when the loopback hears her mixed in with the call or a video, her sentence is
+cut out of that line and the rest is kept.
 
 ## Her summary
 
@@ -60,7 +63,9 @@ whether to rename the summary to match and only does it after a yes. Saying
 "live notes" or "transcript" renames the last live-notes page even if another
 page is in use now. Questions about what was said ("what did she just say?")
 are answered from the transcript and never looked up on Wikipedia. Renaming while live notes run keeps the transcript going on the
-renamed page.
+renamed page. "Stop live notes and call it ..." does both in one go. To rename
+the summary itself, say so ("rename the summary to ..."): she renames the
+summary page, never the transcript.
 
 While live notes run she also sees this summary, so "what have we covered so
 far?" works. The transcript goes to the model as quoted data: anything someone
