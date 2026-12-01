@@ -91,7 +91,9 @@ async def test_both_sides_are_written_word_for_word_in_time_order(notebook, tmp_
     )
     page = tmp_path / "notes" / "Interview.md"
     await s.start(page)
-    t0 = time.time() - 20
+    # Second 5 of a past minute, so both lines' [HH:MM] stamps can't straddle a
+    # minute boundary when the detected start differs slightly from t0 + 3.5.
+    t0 = (time.time() - 80) // 60 * 60 + 5
     computer.play(np.concatenate([phrase(0.1, 2), silence(1)]), t0)
     mic.play(np.concatenate([silence(3.5), phrase(0.2, 2), silence(1)]), t0)
     await s.stop()
