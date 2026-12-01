@@ -257,10 +257,8 @@ v1.0 covers everything above. Next, roughly in order (details in
 
 ## Credits
 
-- Avatar in the demo video: AVATAR_NAME by AVATAR_CREATOR on
-  [VRoid Hub](AVATAR_LINK), used under its VRoid Hub terms (avatar use and
-  redistribution allowed, no commercial use). The model file isn't in this
-  repo; bring your own (see [`web/models/README.md`](web/models/README.md)).
+- Avatar: not included in this repo; bring your own VRM (see
+  [`web/models/README.md`](web/models/README.md)).
 - Voice: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) via
   [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Speech to text:
   [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Avatar
