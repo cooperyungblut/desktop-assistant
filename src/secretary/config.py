@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 
 class OllamaConfig(BaseModel):
@@ -172,8 +172,23 @@ class LiveNotesConfig(BaseModel):
     summary_words: int = Field(default=250, ge=50, le=1000)
 
 
+class BriefsConfig(BaseModel):
+    """Daily briefs: files a scheduled Claude task writes into a synced folder,
+    which she reads out (see docs/formats.md). Optional: everything else works
+    without them."""
+
+    # Unset: on when config.yaml names a `secretary_dir`, off otherwise.
+    enabled: bool | None = None
+
+
+DEFAULT_SECRETARY_DIR = Path("data/inbox")
+
+
 class AppConfig(BaseModel):
-    secretary_dir: Path = Field(description="Synced folder holding briefs/ and escalations/")
+    # Synced folder holding briefs/ and escalations/. Unset: the local data/inbox
+    # (where scripts/drop_sample.py puts the sample brief).
+    secretary_dir: Path | None = None
+    briefs: BriefsConfig = BriefsConfig()
     state_file: Path = Path("data/state.json")
     persona_file: Path = Path("personas/juniper.yaml")
     poll_seconds: float = 5.0
@@ -189,13 +204,25 @@ class AppConfig(BaseModel):
     notes: NotesConfig = NotesConfig()
     live_notes: LiveNotesConfig = LiveNotesConfig()
 
+    @model_validator(mode="after")
+    def _briefs_default(self) -> AppConfig:
+        if self.briefs.enabled is None:
+            self.briefs.enabled = self.secretary_dir is not None
+        if self.secretary_dir is None:
+            self.secretary_dir = DEFAULT_SECRETARY_DIR
+        return self
+
+    @property
+    def briefs_on(self) -> bool:
+        return bool(self.briefs.enabled)
+
     @property
     def briefs_dir(self) -> Path:
-        return self.secretary_dir / "briefs"
+        return (self.secretary_dir or DEFAULT_SECRETARY_DIR) / "briefs"
 
     @property
     def escalations_dir(self) -> Path:
-        return self.secretary_dir / "escalations"
+        return (self.secretary_dir or DEFAULT_SECRETARY_DIR) / "escalations"
 
 
 def load_config(path: Path) -> AppConfig:

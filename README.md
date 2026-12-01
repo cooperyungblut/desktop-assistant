@@ -2,37 +2,34 @@
 
 [![CI](https://github.com/cooperyungblut/desktop-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/cooperyungblut/desktop-assistant/actions/workflows/ci.yml)
 
-A local AI secretary with a 3D avatar and a voice. Three times a day, a
-scheduled Claude task reads my email and calendar and writes a short brief
-into a synced Google Drive folder. This app picks the brief up, shows a
-**brief ready** indicator, and when I click, a VRM avatar reads it aloud with
-lip sync. Then I can ask follow-up questions, which a local LLM answers in
-character, and general-knowledge questions, which she answers from an
-offline copy of Wikipedia.
+A local AI assistant with a 3D avatar and a voice, living on the Windows
+desktop. Talk to her or type, and she answers with a local LLM, speaks with
+lip sync, takes notes ("write that down"), transcribes calls word for word,
+looks at pictures you paste, answers general-knowledge questions from an
+offline copy of Wikipedia, and adds events to Google Calendar. Optionally, a
+scheduled Claude task writes her a short email and calendar brief a few times
+a day, and she reads it to you.
+
+The idea behind it: she's an AI playing the part of an assistant, not a
+command bot. Most requests go to the model with good context and a few action
+tags, and fixed phrases in code are only a fast lane and a safety net for the
+common cases.
 
 Everything on the PC runs locally: no cloud calls and no running costs.
 
+<!-- New demo video goes here (montage: notes, live notes, a picture, quick
+Wikipedia questions). Until then, the first demo: -->
 https://github.com/user-attachments/assets/f6dc1b93-f154-4ee3-8c28-ec2f78aa97e9
 
 
 ## Features
 
-- **Brief pickup**: polls the synced folder, validates each file against a
-  versioned format, and never starts talking on its own.
-- **Readout**: Kokoro text-to-speech, streamed sentence by sentence, with
-  amplitude-based lip sync on a VRM avatar (three.js + three-vrm).
-- **Follow-ups**: a local model through Ollama, with the brief as context and
-  the session's conversation history, streamed token by token.
-- **Persona as config**: name, traits, speaking style, answer length, example
-  lines, sampling settings and voice all live in a YAML file.
-- **Accuracy over personality**: the readout is read verbatim (it never passes
-  through the local model), and fixed rules in code stop any persona from
-  changing facts.
-- **In-character framing**: around the verbatim readout she adds a first
-  reaction, a couple of quick asides between paragraphs and a closing line,
-  written by the local model in the persona's voice. Lines with numbers or
-  names that aren't in the brief are dropped, and if the model isn't ready
-  within 3 s she just reads the brief. `scripts/try_framing.py` previews it.
+- **Conversation**: a local model through Ollama (`gemma4:12b` by default),
+  with the session's history, streamed token by token. Speech is Kokoro
+  text-to-speech, streamed sentence by sentence, with amplitude-based lip
+  sync on a VRM avatar (three.js + three-vrm).
+- **Persona as config**: name, traits, speaking style, answer length,
+  sampling settings and voice all live in a YAML file.
 - **Expressions**: the model opens each reply with a mood tag (`[happy]`,
   `[sad]`, …) that the app strips from the text and speech and turns into an
   eased VRM facial expression. The moods are fixed in code; how each one looks
@@ -84,6 +81,24 @@ https://github.com/user-attachments/assets/f6dc1b93-f154-4ee3-8c28-ec2f78aa97e9
   in VRAM. The browser shrinks it to about 1,600 px first, she can answer
   follow-ups about the latest picture, and pictures are never saved to disk.
   `scripts/try_vision.py` checks vision on its own.
+
+### Daily briefs (optional, off by default)
+
+A scheduled Claude task in claude.ai reads email and calendar a few times a
+day and writes a short brief into a synced Google Drive folder. Turn it on
+with `briefs: enabled: true` in `config.yaml`. One made-up sample brief comes
+with the repo so you can try it without any setup (see Quick start).
+
+- **Brief pickup**: polls the synced folder, validates each file against a
+  versioned format ([`docs/formats.md`](docs/formats.md)), shows a **brief
+  ready** indicator, and never starts talking on its own.
+- **Accuracy over personality**: the brief is read word for word (it never
+  passes through the local model), and fixed rules in code stop any persona
+  from changing facts. Follow-up questions get the brief as context.
+- **In-character framing**: around the readout she adds a first reaction, a
+  couple of quick asides between paragraphs and a closing line, written by
+  the local model. Lines with numbers or names that aren't in the brief are
+  dropped, and if the model isn't ready within 3 s she just reads the brief.
 - **Escalation**: `/claude <question>` (or "check with Claude…") saves the
   question to a file that the next scheduled brief answers.
 
@@ -99,7 +114,7 @@ Measured on my PC (RTX 4070 Ti Super, 16 GB), with `gemma4:12b` in Ollama:
 | Wikipedia retrieval eval | answer in what she reads: 26/32 (81%) with keyword search alone, 31/32 (97%) with the bge reranker (`scripts/eval_wiki.py`) |
 | Wikipedia lookup | about 3–5 s with the reranker on CPU (keyword search alone is about 0.25 s) |
 | Desktop window, idle | about 1.4% CPU, WebGL on the GPU, 30 fps cap |
-| Tests | 467 Python (pytest) + desktop shell helpers (node), on Windows and Linux CI |
+| Tests | 753 Python (pytest) + desktop shell helpers (node), on Windows and Linux CI |
 
 The stories behind these numbers are in
 [`docs/interview-notes.md`](docs/interview-notes.md).
@@ -108,7 +123,7 @@ The stories behind these numbers are in
 
 ```mermaid
 flowchart LR
-  subgraph Cloud["claude.ai (already set up)"]
+  subgraph Cloud["claude.ai (optional: daily briefs)"]
     T["Scheduled Claude tasks<br/>9:00 · 1:30 · 6:00"]
   end
   subgraph Drive["Google Drive folder (synced)"]
@@ -156,18 +171,32 @@ Prerequisites: Python 3.11 or 3.12, [uv](https://docs.astral.sh/uv/),
 ```powershell
 git clone https://github.com/cooperyungblut/desktop-assistant.git
 cd desktop-assistant
-uv sync --extra tts --extra stt     # Python deps, including Kokoro and Whisper
+uv sync --extra tts --extra stt --extra live   # Kokoro, Whisper, live notes
 uv run python scripts/download_models.py   # Kokoro model files (~340 MB)
 ollama pull gemma4:12b              # or any chat model; set it in config.yaml
 Copy-Item config.example.yaml config.yaml
 # Save a VRM avatar as web/models/avatar.vrm (see web/models/README.md)
-uv run python scripts/drop_sample.py       # fake brief into data/inbox
 uv run desk-secretary               # opens http://127.0.0.1:8765
 ```
 
-Click **Morning brief ready** (or press Space). Type a follow-up question or
-hold **V** and ask it out loud. Start with `/claude` (or say "check with
-Claude…") to save it for the next brief.
+Type a question or hold **V** and ask it out loud. Try "write that down: the
+gate code is 4471", "start live notes" while a video plays, or paste a
+picture into the chat and ask about it.
+
+`uv sync` replaces the installed extras each time, so list every one you use
+in one command. Add `--extra stt-gpu` for Whisper on an NVIDIA GPU
+(`stt.device: cuda`), and `--extra wiki --extra rerank` for the offline
+Wikipedia ([`docs/wikipedia.md`](docs/wikipedia.md)).
+
+To try a daily brief with the made-up sample, set `enabled: true` under
+`briefs:` in `config.yaml`, then:
+
+```powershell
+uv run python scripts/drop_sample.py       # sample brief into data/inbox
+```
+
+Click **Morning brief ready** (or press Space). Start a question with
+`/claude` (or say "check with Claude…") to save it for the next brief.
 
 To put her on the desktop instead of a browser tab (needs [Node.js](https://nodejs.org) LTS):
 
@@ -177,8 +206,9 @@ npm install    # once
 npm start      # starts the app too, and stops it when you quit her
 ```
 
-To use the real synced folder, set `secretary_dir` in `config.yaml` (which is
-git-ignored) to the Drive folder that contains `briefs/`.
+For real briefs, set `secretary_dir` in `config.yaml` (which is git-ignored)
+to the synced Drive folder that contains `briefs/`, and set up the scheduled
+tasks with [`docs/scheduled-task-prompts.md`](docs/scheduled-task-prompts.md).
 
 ## Customizing the persona
 
@@ -201,14 +231,41 @@ committed.
 ## Privacy
 
 Real briefs contain email and calendar data. They stay in the synced folder,
-which lives outside the repo. `config.yaml`, `data/` (which also holds the
-Google Calendar sign-in), `models/` and avatar files are git-ignored. Everything under `samples/` is invented.
+which lives outside the repo. `config.yaml`, `data/` (which also holds notes,
+transcripts and the Google Calendar sign-in), `models/` and avatar files are
+git-ignored. Pictures you paste are never saved to disk, and live-notes audio
+is only held in memory. Everything under `samples/` is invented.
 
 ## Roadmap
 
-Milestones 1–4 are done. Next up, in [`docs/plan.md`](docs/plan.md): a wake
-word, allow-listed actions, and watching the screen to comment on a game.
-The offline Wikipedia lookup and live notes are done.
+v1.0 covers everything above. Next, roughly in order (details in
+[`docs/plan.md`](docs/plan.md)):
+
+- **"Expand on that"**: ask her to go deeper on something she just said, or
+  on a line in your notes.
+- **Global hold-to-talk**: hold a key to talk to her from any app, without
+  the window focused.
+- **Wake word**: say her name instead of pressing a key, plus a short
+  rolling buffer so a bare "write that down" saves what was just said.
+- **Translation**: Spanish and Italian, using multilingual Whisper.
+- **Screen look**: "what's on my screen?" using the same vision model as
+  pasted pictures.
+- **Web search**: free, self-hosted search for current facts, so "who's the
+  prime minister now?" doesn't depend on Wikipedia's snapshot.
+- **Hosted version**: a separate project that swaps the local model for a
+  hosted one, to free up VRAM, with live vision.
+
+## Credits
+
+- Avatar in the demo video: AVATAR_NAME by AVATAR_CREATOR on
+  [VRoid Hub](AVATAR_LINK), used under its VRoid Hub terms (avatar use and
+  redistribution allowed, no commercial use). The model file isn't in this
+  repo; bring your own (see [`web/models/README.md`](web/models/README.md)).
+- Voice: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) via
+  [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Speech to text:
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Avatar
+  rendering: [three.js](https://threejs.org) and
+  [three-vrm](https://github.com/pixiv/three-vrm).
 
 ## AI assistance
 

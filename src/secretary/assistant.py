@@ -129,6 +129,7 @@ class Assistant:
         wiki_timeout: float = 15.0,
         wiki_notice_after: float = 1.5,
         wiki_mention_source: bool = True,
+        briefs_enabled: bool = True,
         now: Callable[[], dt.datetime] = dt.datetime.now,
     ):
         self.persona = persona
@@ -149,6 +150,8 @@ class Assistant:
         self._wiki_timeout = wiki_timeout
         self._wiki_notice_after = wiki_notice_after
         self._wiki_mention_source = wiki_mention_source
+        # Daily briefs (and "/claude" escalations, which the next brief answers).
+        self._briefs_enabled = briefs_enabled
         self._last_looking_up: str | None = None
         self._wiki_topic: str | None = None  # the article the last lookup named
         # Her last answer from the model and when, so "write that down" can save it.
@@ -219,6 +222,10 @@ class Assistant:
             }
         )
 
+    def _wants_escalation(self, text: str) -> bool:
+        """ "/claude ..." goes to the next brief, so only while briefs are on."""
+        return self._briefs_enabled and escalations.wants_escalation(text)
+
     # ---- user actions -------------------------------------------------------
 
     def start_brief(self, brief_id: str | None = None) -> None:
@@ -269,6 +276,9 @@ class Assistant:
     async def _read_brief(self, brief_id: str | None) -> None:
         brief = self.briefs.get(brief_id) if brief_id else self.ready_brief()
         if brief is None:
+            if not self._briefs_enabled:
+                await self._say_line(self.persona.lines.briefs_off)
+                return
             await self._emit({"type": "error", "message": "No brief to read."})
             return
         self.current = brief
@@ -361,7 +371,7 @@ class Assistant:
             return
         if await self._calendar_turn(text):
             return
-        if escalations.wants_escalation(text):
+        if self._wants_escalation(text):
             await self._escalate(text)
             return
         if (req := commands.brief_request(text)) is not None:
@@ -557,7 +567,13 @@ class Assistant:
         if brief is not None:
             await self._read_brief(brief.id)
             return
-        line = f"I don't have {commands.describe(req)}."
+        if self._briefs_enabled:
+            await self._say_line(f"I don't have {commands.describe(req)}.")
+        else:
+            await self._say_line(self.persona.lines.briefs_off)
+
+    async def _say_line(self, line: str) -> None:
+        """A fixed line of hers, shown in the chat and spoken."""
         rid = self._next_reply_id()
         await self._emit({"type": "reply_start", "id": rid})
         await self._emit({"type": "reply_end", "id": rid, "text": line})
@@ -581,7 +597,7 @@ class Assistant:
             if note_request(text, self.persona.name) is None:
                 await self._write_note(clean_note(text), text)
                 return True
-        if escalations.wants_escalation(text):
+        if self._wants_escalation(text):
             return False
         if (parts := split_then_write(text)) is not None:
             first = await self._note_request(parts[0])
@@ -1122,7 +1138,7 @@ class Assistant:
                 return True
             # Anything else drops the read-back and is handled as a new message.
 
-        if escalations.wants_escalation(text):
+        if self._wants_escalation(text):
             return False
         now = self._now()
         agenda = parse_agenda(text, now, name=self.persona.name)

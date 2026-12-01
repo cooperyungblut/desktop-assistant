@@ -24,6 +24,7 @@ class Personality(BaseModel):
 class Lines(BaseModel):
     escalated: str = "Okay, I've passed that to Claude. The answer will be in your next brief."
     no_brief: str = "I don't have a brief loaded yet."
+    briefs_off: str = "Daily briefs aren't turned on, so I don't have one to read."
     model_unavailable: str = "Sorry, the local model isn't responding. Is Ollama running?"
     cant_see_pictures: str = "Sorry, I couldn't look at that picture. The details are in the chat."
     # Said when a Wikipedia lookup is taking a few seconds: one is picked at random,

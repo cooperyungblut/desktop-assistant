@@ -1561,3 +1561,42 @@ async def test_after_stopping_she_knows_which_page_the_live_notes_are_on(env, tm
     assert 'last live notes were on the page "Testing"' in live
     assert '"Testing summary"' in live and "only when Cooper asks" in live
     assert "[rename summary: new name]" in live
+
+
+@pytest.fixture
+def off(tmp_path, persona, fake_model):
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    a = Assistant(
+        persona=persona,
+        model=fake_model,
+        speaker=SilentSpeaker(),
+        scanner=BriefScanner(tmp_path / "briefs"),
+        state=StateStore(tmp_path / "state.json"),
+        escalations_dir=tmp_path / "escalations",
+        emit=emit,
+        briefs_enabled=False,
+    )
+    return a, events
+
+
+async def test_briefs_off_says_so(off, persona):
+    a, events = off
+    a.start_brief()
+    await finish(a)
+    a.ask("read me this morning's brief")
+    await finish(a)
+    said = [e["text"] for e in events if e["type"] == "reply_end"]
+    assert said == [persona.lines.briefs_off] * 2
+
+
+async def test_briefs_off_sends_claude_questions_to_the_model(off, tmp_path, fake_model):
+    a, events = off
+    a.ask("/claude what's the weather like")
+    await finish(a)
+    assert not (tmp_path / "escalations").exists()
+    assert fake_model.requests
+    assert not any(e["type"] == "escalated" for e in events)

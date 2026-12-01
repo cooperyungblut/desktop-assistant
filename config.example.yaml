@@ -1,9 +1,17 @@
 # Copy to config.yaml (git-ignored) and edit. Relative paths are relative to this file.
 
+# Daily briefs (optional, off here). A scheduled Claude task writes a short
+# email/calendar brief into a synced folder, and she reads it out when you click
+# "brief ready". Everything else works without them. To try one with the made-up
+# sample: set enabled: true, then run  uv run python scripts/drop_sample.py
+# Setting up real ones: docs/formats.md and docs/scheduled-task-prompts.md
+briefs:
+  enabled: false
+
 # The synced Google Drive folder that contains briefs/ and escalations/.
-# For development, point it at the local fake inbox: data/inbox
+# Unset: the local data/inbox, where drop_sample.py puts the sample.
 # Windows example: "C:/Users/you/My Drive/Secretary"  (forward slashes are fine)
-secretary_dir: data/inbox
+# secretary_dir: data/inbox
 
 state_file: data/state.json
 persona_file: personas/juniper.yaml
