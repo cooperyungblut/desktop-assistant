@@ -104,6 +104,7 @@ class Lines(BaseModel):
     live_summary_rename_ask: str = "Want me to rename its summary to {page} to match?"
     live_summary_renamed: str = "Done, the summary is {page} now."
     live_summary_kept: str = "Okay, the summary keeps its name, {page}."
+    live_summary_missing: str = "I can't find a summary page to rename."
     live_not_running: str = "I wasn't taking live notes."
     live_failed: str = "I couldn't start live notes: {reason}."
 

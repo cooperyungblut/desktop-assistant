@@ -95,6 +95,16 @@ _ABOUT_SPEECH = re.compile(
 )
 _LIVE_NOTES_WORDS = re.compile(r"\blive\s+notes?\b|\btranscript", re.IGNORECASE)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
+_SUMMARY_WORD = re.compile(r"\bsummar(?:y|ies)\b", re.IGNORECASE)
+
+
+def _means_summary(request: str, new_name: str) -> bool:
+    """ "Change the summary name to ...": the request is about the summary page
+    (the new name itself may say "summary")."""
+    if not request:
+        return False
+    rest = re.sub(re.escape(new_name), " ", request, flags=re.IGNORECASE) if new_name else request
+    return bool(_SUMMARY_WORD.search(rest))
 
 
 class Assistant:
@@ -380,6 +390,7 @@ class Assistant:
             older_notes=older,
             pages=await self._pages_for_prompt(),
             live=self._live_for_prompt(),
+            transcript=self._transcript_labels(notes),
         )
         rid = self._next_reply_id()
         await self._emit({"type": "reply_start", "id": rid})
@@ -696,24 +707,57 @@ class Assistant:
         if answer is False:
             await self._reply_line(lines.live_summary_kept.format(page=summary.stem), text)
             return True
+        _, line = await asyncio.to_thread(self._do_summary_rename, summary, target)
+        await self._reply_line(line, text)
+        return True
+
+    def _do_summary_rename(self, summary: Path, target: str) -> tuple[bool, str]:
+        """Rename a summary page (or the one live notes are about to write).
+        Returns whether it worked and what she says about it."""
+        lines = self.persona.lines
         live_summary = self._live.summary if self._live is not None else None
         try:
             if summary.is_file():
-                new = await asyncio.to_thread(
-                    rename_summary, summary, Path(page_file_name(target)).stem
-                )
+                new = rename_summary(summary, Path(page_file_name(target)).stem)
             else:  # live notes haven't written it yet
                 new = summary.with_name(page_file_name(target))
             if live_summary is not None and live_summary.page == summary:
                 live_summary.page = new
         except FileExistsError:
-            line = lines.note_rename_taken.format(page=target)
+            return False, lines.note_rename_taken.format(page=target)
         except OSError as exc:
-            line = lines.note_failed.format(reason=exc.strerror or exc)
-        else:
-            line = lines.live_summary_renamed.format(page=new.stem)
-        await self._reply_line(line, text)
-        return True
+            return False, lines.note_failed.format(reason=exc.strerror or exc)
+        return True, lines.live_summary_renamed.format(page=new.stem)
+
+    def _summary_page(self) -> Path | None:
+        """The summary page "rename the summary" means: the one for the live
+        notes page in use, else the page in use's own, else the last live one."""
+        notebook, live = self._notebook, self._live
+        if notebook is None:
+            return None
+        live_summary = live.summary if live is not None else None
+        current = notebook.current_page()
+        session = live.session if live is not None else None
+        about_live = session is not None and (
+            session.page == current or bool(_LIVE_NOTES_WORDS.search(self._turn_text))
+        )
+        if live_summary is not None and about_live and (live.on or live_summary.page.is_file()):
+            return live_summary.page
+        own = notebook.dir / page_file_name(summary_name(current.stem))
+        if own.is_file() and own != current:
+            return own
+        if live_summary is not None and live_summary.page.is_file():
+            return live_summary.page
+        return None
+
+    async def _rename_summary(self, name: str) -> str | None:
+        """[rename summary: ...]: None when done (she already said so)."""
+        self._summary_offer = None
+        summary = self._summary_page()
+        if summary is None:
+            return self.persona.lines.live_summary_missing
+        done, line = await asyncio.to_thread(self._do_summary_rename, summary, name)
+        return None if done else line
 
     def talking_to_her(self, on: bool) -> None:
         """The push-to-talk mic went on or off (left out of live notes)."""
@@ -743,6 +787,15 @@ class Assistant:
         if _LIVE_NOTES_WORDS.search(text) and live.session.page.is_file():
             notebook._current = live.session.page
 
+    def _transcript_labels(self, notes: tuple[str, list[str]] | None) -> tuple[str, str] | None:
+        """The speaker labels when the page in use is a live transcript."""
+        if self._live is None or not notes or not notes[1]:
+            return None
+        labels = self._live.labels
+        heads = tuple(f"**{label}:**" for label in labels)
+        said = [n for n in notes[1] if n.startswith(heads)]
+        return labels if len(said) * 2 >= len(notes[1]) else None
+
     def _live_for_prompt(self) -> str | None:
         if self._live is None or not self._live.enabled:
             return None
@@ -750,17 +803,24 @@ class Assistant:
             session = self._live.session
             if session is None or session.page is None:
                 return "off"
-            text = f'off. The last live notes were on the page "{session.page.stem}"'
+            text = f'off (stopped). The last live notes were on the page "{session.page.stem}"'
             if self._live.summary is not None:
                 text += f' (her summary of them: "{self._live.summary.page.stem}")'
             return (
-                text + ". To rename the live notes, rename that page with "
-                "[rename page: new name]; the app then offers to rename the summary, "
-                "so never rename the summary yourself"
+                text
+                + ". To rename the live notes, rename that page with "
+                "[rename page: new name]; the app then offers to rename the summary. "
+                "Rename the summary only when {user} asks for it, with "
+                "[rename summary: new name]".replace("{user}", self.persona.user_name)
             )
         session = self._live.session
         since = dt.datetime.fromtimestamp(session.started).strftime("%H:%M")
-        text = f'on since {since}, writing to the page "{session.page.stem}"'
+        text = (
+            f'ON right now, since {since}, writing to the page "{session.page.stem}". '
+            "This is the app's real state: if an earlier reply of yours said they "
+            "stopped, that was wrong and they are still running until a "
+            "[live notes: stop] tag stops them"
+        )
         summary = self._live.summary
         if summary is not None and summary.text:
             text += (
@@ -858,38 +918,53 @@ class Assistant:
             return lines.notes_off
         if self._live is None:
             actions = [a for a in actions if a.kind != "live_notes"]
+        said: list[str] = []  # what the app says after her reply, in order
         for action in actions:
             if action.kind == "live_notes":
+                # "End live notes and rename it ...": keep going after the stop.
                 if line := await self._live_action(tag_request(action.text)):
-                    return line
+                    said.append(line)
                 continue
-            try:
-                if action.kind == "write":
-                    page = await asyncio.to_thread(notebook.write, action.text)
-                    await self._emit({"type": "note_added", "page": page.stem, "text": action.text})
-                elif action.kind == "cross_off":
-                    if not await asyncio.to_thread(notebook.mark_used, action.text, True):
-                        return lines.note_cross_off_missing.format(what=action.text)
-                elif action.kind == "uncross":
-                    if not await asyncio.to_thread(notebook.mark_used, action.text, True, True):
-                        return lines.note_uncross_missing.format(what=action.text)
-                elif action.kind == "rename_page":
-                    self._to_live_page(self._turn_text)
-                    old = notebook.current_page()
-                    try:
-                        page = await asyncio.to_thread(notebook.rename, action.text)
-                    except FileExistsError:
-                        return lines.note_rename_taken.format(page=action.text)
-                    if notebook.viewer:
-                        await asyncio.to_thread(notebook.open, page)
-                    if ask := self._after_rename(old, page):
-                        return ask
-                else:
-                    page = await asyncio.to_thread(notebook.new_page, action.text)
-                    if notebook.viewer and not await asyncio.to_thread(notebook.open, page):
-                        return lines.note_open_failed.format(viewer=notebook.viewer)
-            except OSError as exc:
-                return lines.note_failed.format(reason=exc.strerror or exc)
+            if action.kind == "rename_page" and _means_summary(self._turn_text, action.text):
+                action = Action("rename_summary", action.text)  # "rename the summary to ..."
+            if action.kind == "rename_summary":
+                if line := await self._rename_summary(action.text):
+                    said.append(line)
+                continue
+            if line := await self._do_note_action(notebook, action):
+                said.append(line)
+        return " ".join(said) or None
+
+    async def _do_note_action(self, notebook: Notebook, action: Action) -> str | None:
+        """One note action; returns a line to say if it failed or needs an answer."""
+        lines = self.persona.lines
+        try:
+            if action.kind == "write":
+                page = await asyncio.to_thread(notebook.write, action.text)
+                await self._emit({"type": "note_added", "page": page.stem, "text": action.text})
+            elif action.kind == "cross_off":
+                if not await asyncio.to_thread(notebook.mark_used, action.text, True):
+                    return lines.note_cross_off_missing.format(what=action.text)
+            elif action.kind == "uncross":
+                if not await asyncio.to_thread(notebook.mark_used, action.text, True, True):
+                    return lines.note_uncross_missing.format(what=action.text)
+            elif action.kind == "rename_page":
+                self._to_live_page(self._turn_text)
+                old = notebook.current_page()
+                try:
+                    page = await asyncio.to_thread(notebook.rename, action.text)
+                except FileExistsError:
+                    return lines.note_rename_taken.format(page=action.text)
+                if notebook.viewer:
+                    await asyncio.to_thread(notebook.open, page)
+                if ask := self._after_rename(old, page):
+                    return ask
+            else:
+                page = await asyncio.to_thread(notebook.new_page, action.text)
+                if notebook.viewer and not await asyncio.to_thread(notebook.open, page):
+                    return lines.note_open_failed.format(viewer=notebook.viewer)
+        except OSError as exc:
+            return lines.note_failed.format(reason=exc.strerror or exc)
         return None
 
     async def _pages_for_prompt(self) -> list[str]:

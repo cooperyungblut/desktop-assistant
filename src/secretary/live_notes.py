@@ -54,6 +54,7 @@ PROMPT_CHARS = 200  # how much of the previous text Whisper gets as context
 # Her own speech, padded for the browser's playback delay and room echo.
 OWN_SPEECH_LEAD = 0.3
 OWN_SPEECH_TAIL = 0.6
+OWN_ECHO_SLACK = 5.0  # seconds either side of her sentence to look for its words
 # The push-to-talk mic, padded the same way (the mic opens a moment after the key).
 TO_HER_LEAD = 0.3
 TO_HER_TAIL = 0.5
@@ -96,6 +97,25 @@ def is_echo(mic: str, computer: str) -> bool:
     # A chunk of the mic heard part of a longer computer line.
     found = set(b)
     return len(a) >= 3 and sum(w in found for w in a) / len(a) >= 0.75
+
+
+def strip_said(text: str, said: str, run: int = 3) -> str:
+    """`text` without the stretches (of `run` words or more) that repeat
+    `said`: her own sentence caught in the middle of a chunk of the call."""
+    words = text.split()
+    a = ["".join(_words(w)) for w in words]
+    b = _words(said)
+    if len(b) < run or not a:
+        return text
+    drop: set[int] = set()
+    for block in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        if block.size >= run:
+            drop.update(range(block.a, block.a + block.size))
+    if not drop:
+        return text
+    kept = [w for i, w in enumerate(words) if i not in drop]
+    # A word or two left between her sentences is her too, misheard.
+    return " ".join(kept) if len(_words(" ".join(kept))) >= run else ""
 
 
 def page_name(template: str, now: dt.datetime) -> str:
@@ -261,7 +281,12 @@ class LiveSession:
             except Exception:
                 log.exception("live transcription failed")
                 continue
-            if not text or self._is_own_voice(chunk, text) or self._is_to_her(chunk, text):
+            if text:
+                # Her sentence cut out of the chunk leaves only the call; a chunk
+                # with none of her words in it can still be all her (misheard).
+                rest = self._without_own_voice(chunk, text)
+                text = rest if rest != text or not self._is_own_voice(chunk, text) else ""
+            if not text or self._is_to_her(chunk, text):
                 continue
             self._heard[chunk.source] = f"{self._heard.get(chunk.source, '')} {text}"[-1000:]
             line = Line(
@@ -298,6 +323,20 @@ class LiveSession:
             if is_echo(text, said):
                 return True
         return False
+
+    def _without_own_voice(self, chunk: Chunk, text: str) -> str:
+        """The chunk's words minus any of her sentences said around then: the
+        loopback hears her mixed in with the call or the video."""
+        for start, end, said in self._own:
+            end = self._clock() if end is None else end
+            if said and chunk.start <= end + OWN_ECHO_SLACK and chunk.end >= start - OWN_ECHO_SLACK:
+                stripped = strip_said(text, said)
+                if stripped != text:
+                    log.debug("Left her own words out of a live line: %s", said)
+                    text = stripped
+                    if not text:
+                        break
+        return text
 
     def talking_to_her(self, on: bool) -> None:
         """The push-to-talk mic went on or off: what you say then is for her."""
@@ -653,6 +692,11 @@ class LiveNotes:
         """The page started or stopped playing one of her sentences."""
         if self.session is not None:
             self.session.own_speech(speaking, text)
+
+    @property
+    def labels(self) -> tuple[str, str]:
+        """What the transcript calls {user} and everyone else."""
+        return self._config.you_label, self._config.computer_label
 
     def page_renamed(self, old: Path, new: Path) -> None:
         """The transcript page was renamed: keep writing to it under its new name."""

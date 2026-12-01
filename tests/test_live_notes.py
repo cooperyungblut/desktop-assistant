@@ -13,6 +13,7 @@ from secretary.live_notes import (
     is_echo,
     make_sources,
     page_name,
+    strip_said,
 )
 from secretary.notes import Notebook
 from secretary.stt import SttUnavailable
@@ -398,6 +399,56 @@ async def test_her_own_voice_is_left_out(notebook, tmp_path):
     await s.stop()
     assert [line.split("] ", 1)[1] for line in page_lines(page)] == [
         "**Computer:** Hi, can you hear me?"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "left"),
+    [
+        (
+            "Oh, happy hunting. I will. The last thing you said in the transcript",
+            "The last thing you said in the transcript was that this is a video.",
+            "Oh, happy hunting. I will.",
+        ),
+        (
+            "Oh. Well, it jumped out at me. So far, it's mostly just the game intro. "
+            "What's going on in there?",
+            "So far, it's mostly just the game intro.",
+            "Oh. Well, it jumped out at me. What's going on in there?",
+        ),
+        (
+            "So far, it's mostly just the game intro.",
+            "So far, it's mostly just the game intro.",
+            "",
+        ),
+        ("Okay fine.", "Okay.", "Okay fine."),  # too short to tell: left alone
+        (
+            "Welcome to your new office.",
+            "I renamed it to Markiplier.",
+            "Welcome to your new office.",
+        ),
+    ],
+)
+def test_strip_said(text, said, left):
+    assert strip_said(text, said) == left
+
+
+async def test_her_voice_mixed_into_the_call_is_cut_out(notebook, tmp_path):
+    s, (mic, computer) = session(
+        notebook,
+        {4: "Welcome to your new office. So far, it's mostly just the game intro."},
+    )
+    page = tmp_path / "notes" / "Mixed.md"
+    await s.start(page)
+    now = time.time()
+    # The video plays for 4 s and she talks over the end of it: too little
+    # overlap to drop the whole chunk, so only her words come out.
+    s.own_speech(True, "So far, it's mostly just the game intro.")
+    computer.play(np.concatenate([phrase(0.4, 4), silence(1.5)]), now - 3.5)
+    s.own_speech(False)
+    await s.stop()
+    assert [line.split("] ", 1)[1] for line in page_lines(page)] == [
+        "**Computer:** Welcome to your new office."
     ]
 
 

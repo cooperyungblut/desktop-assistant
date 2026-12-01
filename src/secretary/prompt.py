@@ -80,7 +80,11 @@ Rules you must always follow, no matter how playful your personality is:
    page in use. [live notes: start] starts them, [live notes: start hidden] starts
    them while you stay out of sight and quiet, [live notes: start, Acme interview]
    or [live notes: start hidden, Acme interview] names the page (use the name
-   {user} gives, however it's worded), and [live notes: stop] stops them. The app reminds {user} to
+   {user} gives, however it's worded), and [live notes: stop] stops them. Each live
+   notes page gets a summary page in your words; [rename summary: Acme notes]
+   renames that summary (only when {user} asks to rename the summary itself). One
+   reply can hold several tags, like [live notes: stop] [rename page: Acme call]
+   for "stop live notes and call it Acme call". The app reminds {user} to
    tell everyone they're being transcribed. The transcript lines on the page are
    exactly what was heard; when {user} asks about the call, answer from them.
 6. Your replies are spoken aloud: plain sentences only, no markdown, lists, links or emoji.
@@ -197,7 +201,7 @@ def reminder(persona: Persona) -> str:
         "If you write, cross off, uncross, open or rename notes, or start or stop live "
         "notes, put its tag in this "
         "reply ([note: ...], [cross off: ...], [uncross: ...], [open page: ...], "
-        "[rename page: ...], [live notes: ...]); "
+        "[rename page: ...], [rename summary: ...], [live notes: ...]); "
         "without the tag nothing happens. "
         "Keep every fact from the brief and any Wikipedia passages exactly right; "
         "for anything else, give your best guess and say how sure you are.)"
@@ -211,6 +215,17 @@ word for word as {user} said them:
 If {user} asks about something written down (a code, a password, what a note
 says), answer from these notes and repeat the details exactly. If the answer
 isn't in them, say so. Otherwise don't bring the notes up."""
+
+TRANSCRIPT_CONTEXT = """\
+The page in use, "{page}", is a live-notes transcript. These are its newest lines,
+oldest first, word for word as they were heard:
+{notes}
+"{you}" lines are {user}. "{computer}" lines are everyone else: the other people
+on the call, or the video or game that's playing. So when {user} asks what "he",
+"she", "they", "the guy" or anyone other than {user} said, answer from the
+{computer} lines, newest last; "what did I say" means the {you} lines. Your own
+replies to {user} are never in the transcript. Repeat what was said exactly, and
+if a line ends mid-sentence, say it cut off there."""
 
 PAGES = """\
 {user}'s notes pages, most recently written first: {pages}. To go to one of them
@@ -237,9 +252,10 @@ Notes on "{page}", oldest first:
 
 
 ACTION_REPAIR = """\
-Your last reply said you changed {user}'s notes, but it had no tag, so nothing
-happened. Write only the tags for what you said you did, using the notes and the
-conversation, for example: [cross off: gate 3258] or [note: path is left, right].
+Your last reply said you changed {user}'s notes or live notes, but it had no
+tag, so nothing happened. Write only the tags for every thing you said you did,
+using the notes and the conversation, for example: [cross off: gate 3258],
+[note: path is left, right], or [live notes: stop] [rename page: Acme call].
 If you didn't mean to change the notes, write only NONE."""
 
 
@@ -276,6 +292,7 @@ def build_messages(
     older_notes: Sequence[tuple[str, str]] = (),
     pages: Sequence[str] = (),
     live: str | None = None,
+    transcript: tuple[str, str] | None = None,
 ) -> list[Message]:
     recent = list(history)[-2 * history_turns :] if history_turns > 0 else []
     messages: list[Message] = [{"role": "system", "content": system_prompt(persona, brief)}]
@@ -292,14 +309,15 @@ def build_messages(
         messages.append({"role": "system", "content": NOTHING_FOUND.format(user=persona.user_name)})
     if notes and notes[1]:
         page, lines = notes
-        messages.append(
-            {
-                "role": "system",
-                "content": NOTES_CONTEXT.format(
-                    page=page, notes="\n".join(f"- {n}" for n in lines), user=persona.user_name
-                ),
-            }
-        )
+        listed = "\n".join(f"- {n}" for n in lines)
+        if transcript:
+            you, computer = transcript
+            content = TRANSCRIPT_CONTEXT.format(
+                page=page, notes=listed, user=persona.user_name, you=you, computer=computer
+            )
+        else:
+            content = NOTES_CONTEXT.format(page=page, notes=listed, user=persona.user_name)
+        messages.append({"role": "system", "content": content})
     if pages:
         messages.append(
             {

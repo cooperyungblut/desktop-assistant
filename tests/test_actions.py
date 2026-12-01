@@ -34,6 +34,7 @@ def test_strip_actions():
 
 def test_rename_tag():
     assert run("Done. [rename page: Haunted House]")[1] == [Action("rename_page", "Haunted House")]
+    assert run("Sure. [rename summary: Acme notes]")[1] == [Action("rename_summary", "Acme notes")]
 
 
 def test_uncross_tag():
@@ -49,5 +50,6 @@ def test_claims():
     assert claims_an_action("I've got that written down for you!")
     assert claims_an_action("Done, crossed it off.")
     assert claims_an_action("I have unmarked the note about being out of jelly.")
+    assert claims_an_action("I've stopped the live notes and renamed that page to Markiplier.")
     assert not claims_an_action("The gate code is 3258.")
     assert not claims_an_action("I can do that for you.")

@@ -1048,7 +1048,7 @@ async def test_a_claim_without_a_tag_is_followed_through(env, tmp_path):
     await finish(a)
     assert "~~gate code 3258~~" in page.read_text(encoding="utf-8")
     assert len(model.requests) == 2
-    assert "nothing\nhappened" in model.requests[1][-1]["content"]
+    assert "so nothing happened" in model.requests[1][-1]["content"]
     assert a.history[-1].content.endswith("[cross off: gate 3258]")
 
 
@@ -1229,7 +1229,7 @@ async def test_prompt_says_whether_live_notes_are_on(env, tmp_path, fake_model):
     a.ask("what did he just ask?")
     await finish(a)
     texts = [m["content"] for m in fake_model.requests[-1]]
-    assert any(t.startswith("Live notes are on since") and '"Call"' in t for t in texts)
+    assert any(t.startswith("Live notes are ON right now, since") and '"Call"' in t for t in texts)
     assert "[live notes: start]" in fake_model.requests[-1][0]["content"]
     await a._live.stop()
 
@@ -1253,7 +1253,7 @@ async def test_long_transcript_lines_are_trimmed_to_fit_the_prompt(env, tmp_path
     a.ask("what did they say last?")
     await finish(a)
     notes = next(
-        m["content"] for m in fake_model.requests[-1] if "notes page in use" in m["content"]
+        m["content"] for m in fake_model.requests[-1] if "live-notes transcript" in m["content"]
     )
     assert "line 29" in notes and "line 0 " not in notes
     assert len(notes) < a.NOTES_PROMPT_CHARS + 1000
@@ -1454,6 +1454,88 @@ async def test_rename_those_live_notes_finds_the_live_page(env, tmp_path):
     assert (notes / "Groceries.md").exists() and not (notes / "Testing.md").exists()
 
 
+async def test_she_reads_the_transcript_as_who_said_what(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    a._notebook.write("**You:** This is just a video for some tests.")
+    a._notebook.write("**Computer:** Welcome to your new office.")
+    a.ask("what was the last thing he said?")
+    await finish(a)
+    notes = next(
+        m["content"] for m in fake_model.requests[-1] if "live-notes transcript" in m["content"]
+    )
+    assert '"You" lines are Cooper' in notes and '"he"' in notes
+    assert "Welcome to your new office." in notes
+    assert "word for word as Cooper said them" not in notes
+
+
+async def test_ordinary_notes_keep_the_notes_wording(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    a._notebook.write("gate code 3258")
+    a.ask("what's on my page?")
+    await finish(a)
+    texts = [m["content"] for m in fake_model.requests[-1]]
+    assert any("notes page in use" in t for t in texts)
+    assert not any("live-notes transcript" in t for t in texts)
+
+
+async def test_stop_and_rename_in_one_reply_does_both(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    await a._live.start("Let's Play")
+    a._model = _Replies("[neutral] Done. [live notes: stop] [rename page: Markiplier]")
+    a.ask("End live notes and rename it Markiplier.")
+    await finish(a)
+    assert not a._live.on
+    notes = tmp_path / "notes"
+    assert (notes / "Markiplier.md").exists() and not (notes / "Let's Play.md").exists()
+    said = a.history[-1].content
+    assert said.startswith("Live notes stopped.")
+
+
+async def test_a_claimed_stop_without_a_tag_is_followed_through(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    await a._live.start("Let's Play")
+    a._model = model = _Replies(
+        "[neutral] I've stopped the live notes and renamed that page to Markiplier.",
+        "[live notes: stop] [rename page: Markiplier]",
+    )
+    a.ask("End live notes and rename it Markiplier.")
+    await finish(a)
+    assert len(model.requests) == 2
+    assert not a._live.on
+    assert (tmp_path / "notes" / "Markiplier.md").exists()
+
+
+async def test_she_renames_the_summary_when_asked(env, tmp_path, fake_model):
+    a, _ = live_env(env, tmp_path)
+    notes = tmp_path / "notes"
+    a._live._model = fake_model
+    await a._live.start("Let's Play")
+    await a._live.stop()
+    _summary_page(notes, "Let's Play")
+    # The model uses a rename page tag, but the request was about the summary.
+    a._model = _Replies("[neutral] Sure. [rename page: Markiplier Let's Play Summary]")
+    a.ask("Could you change the summary name to Markiplier Let's Play Summary?")
+    await finish(a)
+    assert (notes / "Let's Play.md").exists()  # the transcript keeps its name
+    assert (notes / "Markiplier Let's Play Summary.md").exists()
+    assert not (notes / "Let's Play summary.md").exists()
+    a._model = _Replies("[neutral] Sure. [rename summary: Markiplier Live Notes]")
+    a.ask("Could you rename the Live Notes Summary to Markiplier Live Notes?")
+    await finish(a)
+    assert (notes / "Markiplier Live Notes.md").exists()
+    assert (notes / "Let's Play.md").exists()
+
+
+async def test_rename_summary_with_no_summary_says_so(env, tmp_path):
+    a, _ = live_env(env, tmp_path)
+    a._notebook.new_page("Groceries")
+    a._model = _Replies("[neutral] Sure. [rename summary: Food]")
+    a.ask("rename the summary to Food")
+    await finish(a)
+    assert a.history[-1].content == "I can't find a summary page to rename."
+    assert (tmp_path / "notes" / "Groceries.md").exists()
+
+
 async def test_questions_about_the_call_skip_wikipedia(env, tmp_path, fake_model):
     a, _ = live_env(env, tmp_path)
     wiki = FakeWiki()
@@ -1477,4 +1559,5 @@ async def test_after_stopping_she_knows_which_page_the_live_notes_are_on(env, tm
     await finish(a)
     live = next(m["content"] for m in fake_model.requests[-1] if "Live notes are" in m["content"])
     assert 'last live notes were on the page "Testing"' in live
-    assert '"Testing summary"' in live and "never rename the summary yourself" in live
+    assert '"Testing summary"' in live and "only when Cooper asks" in live
+    assert "[rename summary: new name]" in live
