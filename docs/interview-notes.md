@@ -270,3 +270,118 @@ small models copy examples nearly word for word. The eval even counted
 - *Never suggest /claude.* It's a command Cooper types when he wants it. The
   eval now fails any reply that suggests it, and multi-turn cases check the
   "are you sure?" follow-up.
+
+## The design principle: an AI playing an assistant, not a bot
+
+**The problem.** The notes feature started as a list of exact phrases in code
+("open notes called X", "go back a page"). Every new way of saying something
+was a new bug, and Whisper made it worse ("right down" for "write down"). It
+behaved like a phone menu, not an assistant.
+
+**What changed.**
+- *Context over hard-coded commands.* The model now sees the page list, which
+  page is open and what she wrote last, and acts through tags it emits:
+  `[note: ...]`, `[cross off: ...]`, `[open page: ...]`, `[rename page: ...]`,
+  `[live notes: start]`. Code parses and validates the tags; the model decides
+  when to use them.
+- *Fast lanes only where they earn it.* Exact commands stay for simple, common,
+  repeated failures and for safety: the verbatim brief readout, the `/claude`
+  escalation, a rename the model kept getting wrong.
+- *Follow-through.* Small models sometimes say "got it, written down" without
+  the tag. Code notices a claimed action with no tag and repairs it, so what
+  she says and what happens match.
+- *Verbatim where it matters.* The live transcript and the brief readout are
+  never rewritten by the model; her summaries and general notes can be in her
+  own words.
+
+## Offline Wikipedia, and measuring retrieval
+
+**What it does.** General-knowledge questions get a lookup in a local copy of
+English Wikipedia (a Kiwix ZIM dump turned into a SQLite FTS5 index), and the
+best few passages go to the model for that one question.
+
+**Key decisions.**
+- *Rules in code decide what gets looked up,* so a question about your day
+  never reaches Wikipedia, and the lookup is predictable and logged.
+- *CPU and disk only.* BM25 keyword search plus an optional ONNX
+  cross-encoder reranker: no VRAM taken from the chat model.
+- *A retrieval eval before any tuning.* `scripts/eval_wiki.py` runs 32
+  questions through the app's real lookup steps without the chat model and
+  reports recall@4, whether the answer text is in what she reads, and MRR. A
+  miss there is a search problem; a hit she still answers wrong is a prompt or
+  model problem. That split says where to look.
+
+**Results.** Keyword search alone: 26 of 32. With `bge-reranker-base` and
+24,000 characters kept per article: 31 of 32 (97%), at 3-5 s per lookup on
+the CPU. The eval also chose the ranking mode: reranking alone dropped obvious
+keyword hits, so the default keeps the keyword search's top two passages and
+lets the model order the rest. Correctness won over speed, and she says "one
+moment" when a lookup runs past 1.5 s.
+
+## Budgeting a 16 GB GPU
+
+Everything runs on one 16 GB card that also runs the rest of the PC (about
+5.5 GB in use at idle). Only latency-critical models get the GPU.
+
+| Component | Where | Why |
+|---|---|---|
+| `gemma4:12b`, 8K context | GPU, fully offloaded (~13.6 of 16.4 GB in use once loaded) | Partial CPU offload makes generation crawl |
+| Whisper `small.en`, int8_float16 | GPU | 0.3-0.6 s per question |
+| Kokoro TTS | CPU | Faster than real time already; no VRAM |
+| Wikipedia search + reranker | CPU, disk | No VRAM |
+| Live notes, summaries, pictures | The models already loaded | No extra VRAM |
+
+- Ollama unloads the model after 30 idle minutes (`keep_alive`), and the app
+  sends `keep_alive: 0` on Quit. The next question after an unload takes
+  about 20 s; VRAM back for other work was worth more than that.
+- When the model is cold, she skips her optional lines around the brief
+  (3 s budget) and just reads it.
+- *A decision reversed by data.* Whisper started on the CPU to protect VRAM
+  (Milestone 2). `base.en` took 1.4-1.8 s and misheard names; `small.en` on
+  the CPU took 4.1 s. Once the LLM's real footprint was measured and showed
+  room, `small.en` on the GPU came in at 0.3-0.6 s.
+
+## Two Windows-only bugs
+
+**CUDA DLLs and a pin.** faster-whisper on the GPU needs cuBLAS and cuDNN.
+Installed from pip, their DLLs sit in `site-packages/nvidia/*/bin`, which
+Windows doesn't search (Python 3.8+ ignores PATH for DLL dependencies), so
+`stt.py` registers those folders with `os.add_dll_directory` at startup. Then
+cuBLAS 12.9.3 shipped Linux wheels only and broke a fresh Windows install, so
+the `stt-gpu` extra pins `nvidia-cublas-cu12<12.9.3`, with a comment saying
+why. The GPU path also falls back to the CPU on failure, and that is tested.
+
+**The mic slider that moved by itself.** While the app had the mic open, the
+Windows input volume kept changing, which affected other apps too.
+Chromium's `getUserMedia` turns on automatic gain control by default, and on
+Windows it adjusts the system mic level. The fix was one constraint,
+`autoGainControl: false`, keeping echo cancellation and noise suppression.
+Platform defaults can reach outside your process.
+
+## Live notes: two sides of a call, verbatim
+
+**What it does.** A word-for-word transcript of a call or video, written to a
+notes page as it happens: the microphone is "You", the computer's audio
+(WASAPI loopback) is "Computer". Next to it she keeps a running summary in her
+own words.
+
+**How it works.** One thread per source reads 16 kHz audio and cuts it at
+pauses, with a speech threshold that follows the room's noise floor. Whisper
+(the same model as push-to-talk) transcribes each chunk with the last few
+sentences from that side as context. Lines wait 2.5 s so both sides go in
+time order. The summary is updated every 2 minutes from only the summary so
+far plus the new transcript, so a long call never outgrows the context.
+
+**Keeping her own voice out.** The loopback also hears her speech, mixed in
+with the call. The page tells the app when she starts and stops each sentence
+and what she said. A computer chunk that's mostly inside her speech is
+dropped; a chunk that mixes her with the call has runs of three or more words
+matching her sentence cut out (`difflib.SequenceMatcher`), and the rest is
+kept. With speakers instead of headphones the mic hears the call too, so an
+echo check drops a "You" line that repeats a "Computer" line from the same
+moment.
+
+**Privacy and safety.** Audio is never written to disk; only the last 15 s
+stays in memory for a bare "write that down". Starting live notes reminds you
+to tell everyone. The transcript reaches the model as quoted data, so
+something said on the call that sounds like an instruction to her is ignored.
