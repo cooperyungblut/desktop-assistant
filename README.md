@@ -136,7 +136,7 @@ flowchart LR
     P["prompt.py<br/>rules + persona + brief"]
     O["Ollama<br/>local LLM (GPU)"]
     K["Kokoro TTS<br/>(ONNX, CPU)"]
-    WH["faster-whisper STT<br/>(CPU)"]
+    WH["faster-whisper STT<br/>(GPU, int8_float16)"]
     S["FastAPI<br/>WebSocket /ws"]
     UI["Browser UI<br/>three.js + VRM avatar<br/>lip sync · chat"]
   end
@@ -157,7 +157,7 @@ flowchart LR
 | Prompt assembly | `prompt.py` | Rules live in code, not the persona file. A short persona reminder is re-injected before every question, because small models drift. Brief content is wrapped as untrusted data. |
 | Assistant | `assistant.py` | Transport-agnostic. It emits events through a callback, so tests collect them in a list and the server forwards them over a WebSocket. |
 | LLM client | `llm.py` | Raw `httpx` streaming against `/api/chat`. The token stream is cut into sentences so speech starts before the reply finishes. |
-| STT | `stt.py` | faster-whisper on CPU: the GPU is reserved for the LLM. Audio is decoded with PyAV directly. A VAD filter plus a tiny deny-list handles Whisper's "silence hallucinations". |
+| STT | `stt.py` | faster-whisper `small.en` on the GPU (`cuda`, `int8_float16`): about 1 GB of VRAM next to the LLM, for 0.3–0.6 s transcripts. CPU (`int8`) works too and is the config default, at about 1.5 s. Audio is decoded with PyAV directly. A VAD filter plus a tiny deny-list handles Whisper's "silence hallucinations". |
 | TTS | `tts.py` | `kokoro-onnx` on CPU: no PyTorch install, faster than real time, and it leaves VRAM for the LLM. |
 | Front end | `web/` | Plain ES modules with an import map: no Node, no bundler. Markdown from briefs is sanitized with DOMPurify, since it contains email text. |
 | Wikipedia lookup | `lookup.py`, `wiki.py`, `rerank.py` | Rules in code decide what gets looked up, so a question about your day never reaches Wikipedia. FTS5 keyword search on CPU leaves VRAM for the LLM; a small cross-encoder reranks the top candidates, and keyword hits that name the article stay first. A 32-question retrieval eval tracks every change. |
