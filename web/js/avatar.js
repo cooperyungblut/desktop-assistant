@@ -34,7 +34,8 @@ export class Avatar {
     // strength scales the opening, shapes blends between "aa" only (0) and
     // the full vowel shapes (1).
     this.mouthShape = { aa: 1 };
-    this.lipSync = { strength: 1, shapes: 1 };
+    this.lipSync = { strength: 1, shapes: 1, closed: 0, closed_talking: 0, closed_moods: 0.5 };
+    this._closedNow = 0;
     this._nextBlink = 2;
     this._blinkT = -1;
     // Mood expressions: each preset's weight eases toward its target every frame.
@@ -70,6 +71,10 @@ export class Avatar {
       const ex = vrm.expressionManager?.getExpression(preset);
       if (ex && ex.overrideMouth === "none") ex.overrideMouth = "blend";
     }
+    // "neutral" is used to close parted lips at rest (see _closeLips). It sits
+    // under everything else, so it mustn't block blinking or lip sync.
+    const neutral = vrm.expressionManager?.getExpression("neutral");
+    if (neutral) { neutral.overrideBlink = "none"; neutral.overrideMouth = "none"; neutral.overrideLookAt = "none"; }
 
     this.scene.add(vrm.scene);
     this.vrm = vrm;
@@ -153,6 +158,7 @@ export class Avatar {
       this._setMouth(em);
       em?.setValue("blink", this._blink(dt));
       this._easeExpressions(em, dt);
+      this._closeLips(em, dt);
 
       // Idle motion: slow breathing and a little head drift.
       const h = this.vrm.humanoid;
@@ -188,6 +194,23 @@ export class Avatar {
       this._exprNow[preset] = next;
       em.setValue(preset, next);
     }
+  }
+
+  // Many models rest with their lips parted, so teeth show while she's quiet
+  // and between words. Their "neutral" expression usually closes them (VRoid's
+  // does), so hold it underneath: lip_sync.closed while quiet, closed_talking
+  // while speaking (letting go as the mouth opens, so words aren't muffled),
+  // and only closed_moods of that while a mood is showing.
+  _closeLips(em, dt) {
+    if (!em?.getExpression("neutral")) return;
+    const { closed = 0, closed_talking = 0, closed_moods = 0.5 } = this.lipSync;
+    let mood = 0;
+    for (const preset of MOODS) mood += this._exprNow[preset] ?? 0;
+    const under = 1 - Math.min(1, mood) * (1 - closed_moods);
+    const target = (this.talking ? closed_talking : closed) * under;
+    this._closedNow += (target - this._closedNow) * Math.min(1, 8 * dt);
+    const open = Math.min(1, this.mouth * (this.lipSync.strength ?? 1));
+    em.setValue("neutral", this._closedNow * (1 - open));
   }
 
   _blink(dt) {

@@ -184,7 +184,7 @@ const handlers = {
   },
   say(e) { player.enqueue(e.text, e.audio, e.visemes); },
   // Lip sync settings from the face tuner.
-  lip_sync(e) { avatar.lipSync = { strength: e.strength, shapes: e.shapes }; },
+  lip_sync({ type, ...settings }) { avatar.lipSync = settings; },
   expression(e) {
     holdMood();
     morePending = true;

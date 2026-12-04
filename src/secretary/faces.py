@@ -11,7 +11,7 @@ The file uses the persona's expression format, plus the lip sync settings:
 
     expressions:
       happy: { mix: { relaxed: 0.5, happy: 0.15 }, talk_scale: 0.5 }
-    lip_sync: { strength: 1, shapes: 1 }
+    lip_sync: { strength: 1, shapes: 1, closed: 0.8, closed_talking: 0.6, closed_moods: 0.5 }
 """
 
 from __future__ import annotations
@@ -34,6 +34,14 @@ class LipSync(BaseModel):
 
     strength: float = Field(default=1.0, ge=0.0, le=2.0)  # how wide it opens
     shapes: float = Field(default=1.0, ge=0.0, le=1.0)  # 0: "aa" only, 1: full vowel shapes
+    # Many models rest with their lips parted, so teeth show between words and
+    # while she's quiet. These hold the model's own "neutral" expression (which
+    # closes the lips on VRoid models) at this weight: while quiet, while
+    # talking (it lets go as the mouth opens), and how much of it stays while a
+    # mood is showing (0: none, 1: all of it). 0 = off, the old look.
+    closed: float = Field(default=0.0, ge=0.0, le=1.0)
+    closed_talking: float = Field(default=0.0, ge=0.0, le=1.0)
+    closed_moods: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 def load_lip_sync(path: Path) -> LipSync:
@@ -73,9 +81,8 @@ def to_yaml(faces: dict[str, Expression], lip_sync: LipSync | None = None) -> st
         if mood in faces:
             lines.append(f"  {mood}: {flow(faces[mood])}")
     if lip_sync is not None and lip_sync != LipSync():
-        lines.append(
-            f"lip_sync: {{ strength: {_num(lip_sync.strength)}, shapes: {_num(lip_sync.shapes)} }}"
-        )
+        fields = ", ".join(f"{k}: {_num(v)}" for k, v in lip_sync.model_dump().items())
+        lines.append(f"lip_sync: {{ {fields} }}")
     return "\n".join(lines) + "\n"
 
 
