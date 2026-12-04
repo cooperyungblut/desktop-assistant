@@ -16,7 +16,7 @@ that suit a bright, friendly persona (prefix `af_` = American female,
 The full list is in `voices-v1.0.bin`. List it with:
 
 ```powershell
-uv run python -c "from kokoro_onnx import Kokoro; print(Kokoro('models/kokoro-v1.0.onnx','models/voices-v1.0.bin').get_voices())"
+uv run python -c "from kokoro_onnx import Kokoro; print(Kokoro('models/kokoro-v1.0-timed.onnx','models/voices-v1.0.bin').get_voices())"
 ```
 
 `voice.speed` is 0.5 to 2.0; 1.0 to 1.1 sounds natural.

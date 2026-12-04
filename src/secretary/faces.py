@@ -7,10 +7,11 @@ data/avatar-faces.yaml, git-ignored like the model itself) that sits on top
 of the persona file's expressions: section. Only the moods you saved are in
 it; "Back to default" removes a mood again.
 
-The file uses the persona's expression format:
+The file uses the persona's expression format, plus the lip sync settings:
 
     expressions:
       happy: { mix: { relaxed: 0.5, happy: 0.15 }, talk_scale: 0.5 }
+    lip_sync: { strength: 1, shapes: 1 }
 """
 
 from __future__ import annotations
@@ -19,13 +20,31 @@ import logging
 from pathlib import Path
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from .expressions import EMOTIONS
 from .fileutil import atomic_write_text
 from .persona import Expression
 
 log = logging.getLogger(__name__)
+
+
+class LipSync(BaseModel):
+    """How her mouth moves while she talks; tuned per model like the faces."""
+
+    strength: float = Field(default=1.0, ge=0.0, le=2.0)  # how wide it opens
+    shapes: float = Field(default=1.0, ge=0.0, le=1.0)  # 0: "aa" only, 1: full vowel shapes
+
+
+def load_lip_sync(path: Path) -> LipSync:
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return LipSync.model_validate(raw.get("lip_sync") or {})
+    except FileNotFoundError:
+        return LipSync()
+    except (OSError, yaml.YAMLError, AttributeError, ValidationError) as exc:
+        log.warning("Ignoring lip sync settings in %s: %s", path, exc)
+        return LipSync()
 
 
 def load_faces(path: Path) -> dict[str, Expression]:
@@ -47,12 +66,16 @@ def load_faces(path: Path) -> dict[str, Expression]:
         return {}
 
 
-def to_yaml(faces: dict[str, Expression]) -> str:
+def to_yaml(faces: dict[str, Expression], lip_sync: LipSync | None = None) -> str:
     """The faces as an expressions: section, ready to save or paste into a persona."""
-    lines = ["expressions:"]
+    lines = ["expressions:" if faces else "expressions: {}"]
     for mood in EMOTIONS:
         if mood in faces:
             lines.append(f"  {mood}: {flow(faces[mood])}")
+    if lip_sync is not None and lip_sync != LipSync():
+        lines.append(
+            f"lip_sync: {{ strength: {_num(lip_sync.strength)}, shapes: {_num(lip_sync.shapes)} }}"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -71,13 +94,13 @@ def flow(look: Expression) -> str:
     return "{ " + ", ".join(parts) + " }"
 
 
-def save_faces(path: Path, faces: dict[str, Expression]) -> None:
+def save_faces(path: Path, faces: dict[str, Expression], lip_sync: LipSync | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# Faces tuned for this avatar model in the face tuner (tray > Tune her faces).\n"
         "# These override the persona file's expressions: section. Safe to edit or delete.\n"
     )
-    atomic_write_text(path, header + to_yaml(faces))
+    atomic_write_text(path, header + to_yaml(faces, lip_sync))
 
 
 def _num(v: float) -> str:

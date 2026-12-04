@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 const MOODS = ["happy", "angry", "sad", "relaxed", "surprised"];
+const VOWELS = ["aa", "ih", "ou", "ee", "oh"]; // VRM mouth shapes, driven by lip sync
 const halve = (faces) => Object.fromEntries(Object.entries(faces).map(([k, w]) => [k, w / 2]));
 
 export class Avatar {
@@ -28,6 +29,12 @@ export class Avatar {
     this.timer = new THREE.Timer();
     this.vrm = null;
     this.mouth = 0; // 0..1, set by the speech player
+    // Which vowel shape the mouth has (weights for aa, ih, ou, ee, oh), also
+    // set by the speech player, and the face tuner's lip sync settings:
+    // strength scales the opening, shapes blends between "aa" only (0) and
+    // the full vowel shapes (1).
+    this.mouthShape = { aa: 1 };
+    this.lipSync = { strength: 1, shapes: 1 };
     this._nextBlink = 2;
     this._blinkT = -1;
     // Mood expressions: each preset's weight eases toward its target every frame.
@@ -143,7 +150,7 @@ export class Avatar {
     const t = this.timer.getElapsed();
     if (this.vrm) {
       const em = this.vrm.expressionManager;
-      em?.setValue("aa", this.mouth);
+      this._setMouth(em);
       em?.setValue("blink", this._blink(dt));
       this._easeExpressions(em, dt);
 
@@ -155,6 +162,16 @@ export class Avatar {
       this.vrm.update(dt);
     }
     this.renderer.render(this.scene, this.camera);
+  }
+
+  _setMouth(em) {
+    if (!em) return;
+    const { strength = 1, shapes = 1 } = this.lipSync;
+    const open = Math.min(1, this.mouth * strength);
+    for (const v of VOWELS) {
+      const w = (this.mouthShape[v] ?? 0) * shapes + (v === "aa" ? 1 - shapes : 0);
+      em.setValue(v, open * w);
+    }
   }
 
   _easeExpressions(em, dt) {

@@ -112,3 +112,22 @@ def test_preview_and_avatar_info_over_the_websocket(tmp_path):
         assert ws.receive_json() == {"type": "face_preview_end"}
     names = client.get("/api/faces").json()["model_expressions"]
     assert names == ["happy", "relaxed", "aa"]
+
+
+def test_lip_sync_settings_preview_save_and_reload(tmp_path):
+    client, config = make_client(tmp_path)
+    assert client.get("/api/faces").json()["lip_sync"] == {"strength": 1.0, "shapes": 1.0}
+    with client.websocket_connect("/ws") as ws:
+        while (e := ws.receive_json())["type"] != "lip_sync":
+            pass
+        assert e == {"type": "lip_sync", "strength": 1.0, "shapes": 1.0}
+        client.post("/api/lip-sync/preview", json={"strength": 1.4, "shapes": 0.5})
+        while (e := ws.receive_json())["type"] != "lip_sync":
+            pass
+        assert e["strength"] == 1.4
+    assert client.put("/api/lip-sync", json={"strength": 3}).status_code == 422
+    assert client.put("/api/lip-sync", json={"strength": 1.2, "shapes": 0.8}).status_code == 200
+    client.put("/api/faces/sad", json={"mix": {"sad": 0.3}})  # saving a face keeps lip sync
+    again, _ = make_client(tmp_path)
+    assert again.get("/api/faces").json()["lip_sync"] == {"strength": 1.2, "shapes": 0.8}
+    assert "lip_sync: { strength: 1.2, shapes: 0.8 }" in config.faces_file.read_text()

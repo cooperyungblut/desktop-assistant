@@ -16,6 +16,8 @@ The face tuner (web/tune.html) uses plain HTTP instead:
     POST   /api/faces/preview/end       back to her normal face
     PUT    /api/faces/{mood}            save a mood's face; used from her next reply
     DELETE /api/faces/{mood}            back to the persona file's face
+    POST   /api/lip-sync/preview        try lip sync settings (not saved)
+    PUT    /api/lip-sync                save them
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from fastapi.staticfiles import StaticFiles
 from .assistant import Assistant
 from .config import AppConfig
 from .expressions import EMOTIONS
-from .faces import flow, load_faces, save_faces
+from .faces import LipSync, flow, load_faces, load_lip_sync, save_faces
 from .google_calendar import make_calendar
 from .images import decode_pictures
 from .live_notes import LiveNotes
@@ -93,6 +95,11 @@ def create_app(config: AppConfig) -> FastAPI:
     if tuned:
         log.info("Using tuned faces for %s from %s", ", ".join(tuned), config.faces_file)
     avatar_info: dict[str, Any] = {"expressions": None}
+    lip = {"saved": load_lip_sync(config.faces_file)}
+
+    def lip_event(settings: LipSync) -> dict[str, Any]:
+        return {"type": "lip_sync", **settings.model_dump()}
+
     model = OllamaClient(config.ollama)
     speaker = make_speaker(config.tts)
     transcriber = make_transcriber(config.stt)
@@ -240,6 +247,8 @@ def create_app(config: AppConfig) -> FastAPI:
             "moods": {m: face_view(m) for m in EMOTIONS},
             "presets": [p for p in VRM_PRESETS if p != "neutral"],
             "model_expressions": avatar_info["expressions"],  # None until the avatar loads
+            "lip_sync": lip["saved"].model_dump(),
+            "mouth_shapes": getattr(speaker, "timed", False),  # needs the timestamped model
             "file": str(config.faces_file),
         }
 
@@ -259,6 +268,7 @@ def create_app(config: AppConfig) -> FastAPI:
     @app.post("/api/faces/preview/end")
     async def end_preview() -> dict[str, bool]:
         await hub.emit({"type": "face_preview_end"})
+        await hub.emit(lip_event(lip["saved"]))  # undo any unsaved lip sync preview
         return {"ok": True}
 
     @app.put("/api/faces/{mood}")
@@ -267,7 +277,7 @@ def create_app(config: AppConfig) -> FastAPI:
         if mood == "neutral":
             raise HTTPException(422, "neutral is her resting face; it has no expression")
         tuned[mood] = persona.expressions[mood] = tuned_look(body)
-        save_faces(config.faces_file, tuned)
+        save_faces(config.faces_file, tuned, lip["saved"])
         return face_view(mood)
 
     @app.delete("/api/faces/{mood}")
@@ -275,8 +285,26 @@ def create_app(config: AppConfig) -> FastAPI:
         mood_or_404(mood)
         tuned.pop(mood, None)
         persona.expressions[mood] = persona_faces[mood]
-        save_faces(config.faces_file, tuned)
+        save_faces(config.faces_file, tuned, lip["saved"])
         return face_view(mood)
+
+    def lip_settings(body: dict[str, Any]) -> LipSync:
+        try:
+            return LipSync.model_validate(body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/lip-sync/preview")
+    async def preview_lip_sync(body: dict[str, Any]) -> dict[str, bool]:
+        await hub.emit(lip_event(lip_settings(body)))
+        return {"ok": True}
+
+    @app.put("/api/lip-sync")
+    async def save_lip_sync(body: dict[str, Any]) -> dict[str, Any]:
+        lip["saved"] = lip_settings(body)
+        save_faces(config.faces_file, tuned, lip["saved"])
+        await hub.emit(lip_event(lip["saved"]))
+        return lip["saved"].model_dump()
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
@@ -284,6 +312,7 @@ def create_app(config: AppConfig) -> FastAPI:
         hub.clients.add(ws)
         await ws.send_text(json.dumps(await status()))
         await ws.send_text(json.dumps(live.status()))
+        await ws.send_text(json.dumps(lip_event(lip["saved"])))
         await assistant.send_briefs()
         try:
             while True:

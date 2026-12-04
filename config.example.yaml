@@ -46,7 +46,7 @@ ollama:
 
 tts:
   engine: kokoro       # "none" disables speech (text-only mode)
-  model_path: models/kokoro-v1.0.onnx
+  model_path: models/kokoro-v1.0-timed.onnx   # the plain kokoro-v1.0.onnx works too, without mouth shapes
   voices_path: models/voices-v1.0.bin
 
 # Add events by voice or chat: "add lunch with Sam to my calendar tomorrow at noon".

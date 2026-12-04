@@ -32,7 +32,7 @@ class OllamaConfig(BaseModel):
 
 class TtsConfig(BaseModel):
     engine: str = "kokoro"  # "kokoro" or "none" (text only)
-    model_path: Path = Path("models/kokoro-v1.0.onnx")
+    model_path: Path = Path("models/kokoro-v1.0-timed.onnx")
     voices_path: Path = Path("models/voices-v1.0.bin")
 
 

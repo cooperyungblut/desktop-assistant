@@ -52,9 +52,14 @@ let previewWobble = null;
 function previewTalking(on) {
   if (on && !previewWobble) {
     const t0 = performance.now();
+    // Syllable-like opening, stepping through the vowel shapes so the
+    // talking face can be judged against each of them.
+    const order = ["aa", "ih", "ou", "ee", "oh"];
     previewWobble = setInterval(() => {
       const t = (performance.now() - t0) / 1000;
       avatar.mouth = Math.max(0, Math.sin(t * 17)) * (0.55 + 0.45 * Math.sin(t * 4.1));
+      const now = order[Math.floor((t * 17) / (2 * Math.PI)) % order.length];
+      avatar.mouthShape = Object.fromEntries(order.map((s) => [s, s === now ? 1 : 0]));
     }, 33);
   } else if (!on) {
     stopWobble();
@@ -76,7 +81,7 @@ function endPreview() {
 }
 
 const player = new SpeechPlayer({
-  onLevel: (v) => { avatar.mouth = v; },
+  onLevel: (v, shape) => { avatar.mouth = v; avatar.mouthShape = shape; },
   onSentence: (text) => {
     stopWobble(); // a face preview was running: real lip sync takes over
     clearTimeout(previewTimer);
@@ -177,7 +182,9 @@ const handlers = {
     setBriefHidden(false, false); // show it while she reads it; the saved choice stays
     addMessage("note", `Reading the ${b.type} brief`);
   },
-  say(e) { player.enqueue(e.text, e.audio); },
+  say(e) { player.enqueue(e.text, e.audio, e.visemes); },
+  // Lip sync settings from the face tuner.
+  lip_sync(e) { avatar.lipSync = { strength: e.strength, shapes: e.shapes }; },
   expression(e) {
     holdMood();
     morePending = true;

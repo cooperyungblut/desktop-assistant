@@ -18,24 +18,33 @@ from typing import Protocol
 from .config import TtsConfig
 from .numbers import spoken_numbers
 from .persona import Voice
+from .visemes import spans_from_timings
 
 log = logging.getLogger(__name__)
 
 
 class Speaker(Protocol):
     available: bool
+    timed: bool  # whether speech comes with mouth-shape timings
 
     async def synthesize(self, text: str, voice: Voice) -> bytes | None:
         """Return a WAV file for `text`, or None if speech is unavailable."""
+
+    async def synthesize_timed(self, text: str, voice: Voice) -> tuple[bytes | None, list]:
+        """The WAV and its mouth-shape spans (see visemes.py; [] if unknown)."""
 
 
 class SilentSpeaker:
     """Text-only mode: used when TTS is disabled or fails to load."""
 
     available = False
+    timed = False  # no phoneme timings, so no mouth shapes
 
     async def synthesize(self, text: str, voice: Voice) -> bytes | None:
         return None
+
+    async def synthesize_timed(self, text: str, voice: Voice) -> tuple[bytes | None, list]:
+        return None, []
 
 
 class KokoroSpeaker:
@@ -46,11 +55,26 @@ class KokoroSpeaker:
 
         self._kokoro = Kokoro(str(config.model_path), str(config.voices_path))
         self._lock = asyncio.Lock()  # one synthesis at a time keeps CPU use predictable
+        # The "timestamped" Kokoro export also reports how long each phoneme
+        # lasts, which lip sync uses for mouth shapes. kokoro-onnx looks for an
+        # output named "duration"; the Hugging Face export calls it "durations".
+        outputs = {o.name for o in self._kokoro.sess.get_outputs()}
+        self._kokoro.has_timings = self.timed = bool(outputs & {"duration", "durations"})
+        log.info(
+            "Kokoro model %s phoneme timings%s",
+            "has" if self._kokoro.has_timings else "has no",
+            ""
+            if self._kokoro.has_timings
+            else " (lip sync uses loudness only; see docs/lip-sync.md)",
+        )
 
     async def synthesize(self, text: str, voice: Voice) -> bytes | None:
+        return (await self.synthesize_timed(text, voice))[0]
+
+    async def synthesize_timed(self, text: str, voice: Voice) -> tuple[bytes | None, list]:
         async with self._lock:
-            samples, rate = await asyncio.to_thread(speak, self._kokoro, text, voice)
-        return to_wav(samples, rate)
+            samples, rate, spans = await asyncio.to_thread(speak_timed, self._kokoro, text, voice)
+        return to_wav(samples, rate), spans
 
 
 def speak(kokoro, text: str, voice: Voice):
@@ -61,16 +85,34 @@ def speak(kokoro, text: str, voice: Voice):
     voice.split_clauses each clause is made on its own, so every comma gets
     the same clause_pause. Returns (float32 samples, sample rate).
     """
+    samples, rate, _ = speak_timed(kokoro, text, voice)
+    return samples, rate
+
+
+def speak_timed(kokoro, text: str, voice: Voice):
+    """speak(), plus mouth-shape spans when the model reports phoneme timings.
+
+    Returns (float32 samples, sample rate, spans); spans is [] without timings.
+    """
     import numpy as np
 
     style = resolve_voice(kokoro, voice.kokoro_voice)
     text = spoken_numbers(text)  # "1909" -> "nineteen oh nine"; the chat keeps the digits
     chunks = split_clauses(text) if voice.split_clauses else [text]
-    parts, rate = [], 24000
+    timed = getattr(kokoro, "has_timings", False)
+    parts, spans, rate, at = [], [], 24000, 0.0
     for chunk in chunks:
-        samples, rate = kokoro.create(chunk, voice=style, speed=voice.speed, lang=voice.lang)
-        parts.append(pad_to_pause(samples, rate, pause_after(chunk, voice)))
-    return np.concatenate(parts), rate
+        if timed:
+            samples, rate, timings = kokoro.create_timed(
+                chunk, voice=style, speed=voice.speed, lang=voice.lang
+            )
+            spans += spans_from_timings(timings, offset=at)
+        else:
+            samples, rate = kokoro.create(chunk, voice=style, speed=voice.speed, lang=voice.lang)
+        samples = pad_to_pause(samples, rate, pause_after(chunk, voice))
+        parts.append(samples)
+        at += len(samples) / rate
+    return np.concatenate(parts), rate, spans
 
 
 _CLAUSE_BREAK = re.compile(r"(?<=[,;:])\s+|\s+(?=[\u2013\u2014]\s)")
