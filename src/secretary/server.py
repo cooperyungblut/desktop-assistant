@@ -8,6 +8,16 @@ Client -> server messages:
     {"type": "live_notes", "action": "start" | "stop", "hidden": bool}
     {"type": "speaking", "on": bool, "text": "..."}   her speech started/ended playing
     {"type": "push_to_talk", "on": bool}   the mic for talking to her went on/off
+    {"type": "avatar_info", "expressions": [...]}   what the loaded model can show
+
+The face tuner (web/tune.html) uses plain HTTP instead:
+    GET    /api/faces                   every mood's face, and what the model has
+    POST   /api/faces/preview           show a face on the avatar now (not saved)
+    POST   /api/faces/preview/end       back to her normal face
+    PUT    /api/faces/{mood}            save a mood's face; used from her next reply
+    DELETE /api/faces/{mood}            back to the persona file's face
+    POST   /api/lip-sync/preview        try lip sync settings (not saved)
+    PUT    /api/lip-sync                save them
 """
 
 from __future__ import annotations
@@ -22,17 +32,19 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
 from .assistant import Assistant
 from .config import AppConfig
+from .expressions import EMOTIONS
+from .faces import LipSync, flow, load_faces, load_lip_sync, save_faces
 from .google_calendar import make_calendar
 from .images import decode_pictures
 from .live_notes import LiveNotes
 from .llm import LlmUnavailable, OllamaClient
 from .notes import Notebook
-from .persona import load_persona
+from .persona import VRM_PRESETS, Expression, load_persona
 from .state import StateStore
 from .stt import make_transcriber
 from .tts import make_speaker
@@ -77,6 +89,17 @@ class Hub:
 def create_app(config: AppConfig) -> FastAPI:
     hub = Hub()
     persona = load_persona(config.persona_file)
+    persona_faces = dict(persona.expressions)  # what "Back to default" returns to
+    tuned = load_faces(config.faces_file)
+    persona.expressions.update(tuned)  # the assistant reads this same dict
+    if tuned:
+        log.info("Using tuned faces for %s from %s", ", ".join(tuned), config.faces_file)
+    avatar_info: dict[str, Any] = {"expressions": None}
+    lip = {"saved": load_lip_sync(config.faces_file)}
+
+    def lip_event(settings: LipSync) -> dict[str, Any]:
+        return {"type": "lip_sync", **settings.model_dump()}
+
     model = OllamaClient(config.ollama)
     speaker = make_speaker(config.tts)
     transcriber = make_transcriber(config.stt)
@@ -191,12 +214,105 @@ def create_app(config: AppConfig) -> FastAPI:
         await unload()
         return {"ok": True}
 
+    # ---- face tuner -----------------------------------------------------------
+
+    def face_view(mood: str) -> dict[str, Any]:
+        look = persona.expressions[mood]
+        return {
+            "faces": look.faces(),
+            "talk_faces": look.talk_faces(),
+            "talk_scale": look.talk_scale,
+            "yaml": flow(look),
+            "tuned": mood in tuned,
+        }
+
+    def mood_or_404(mood: str) -> str:
+        if mood not in EMOTIONS:
+            raise HTTPException(404, f"unknown mood {mood!r}")
+        return mood
+
+    def tuned_look(body: dict[str, Any]) -> Expression:
+        mix = body.get("mix") or {}
+        try:
+            return Expression(
+                mix={k: float(v) for k, v in mix.items() if float(v) > 0},
+                talk_scale=float(body.get("talk_scale", 0.5)),
+            )
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/faces")
+    async def get_faces() -> dict[str, Any]:
+        return {
+            "moods": {m: face_view(m) for m in EMOTIONS},
+            "presets": [p for p in VRM_PRESETS if p != "neutral"],
+            "model_expressions": avatar_info["expressions"],  # None until the avatar loads
+            "lip_sync": lip["saved"].model_dump(),
+            "mouth_shapes": getattr(speaker, "timed", False),  # needs the timestamped model
+            "file": str(config.faces_file),
+        }
+
+    @app.post("/api/faces/preview")
+    async def preview_face(body: dict[str, Any]) -> dict[str, bool]:
+        look = tuned_look(body)
+        await hub.emit(
+            {
+                "type": "face_preview",
+                "faces": look.faces(),
+                "talk_faces": look.talk_faces(),
+                "talking": bool(body.get("talking")),
+            }
+        )
+        return {"ok": True}
+
+    @app.post("/api/faces/preview/end")
+    async def end_preview() -> dict[str, bool]:
+        await hub.emit({"type": "face_preview_end"})
+        await hub.emit(lip_event(lip["saved"]))  # undo any unsaved lip sync preview
+        return {"ok": True}
+
+    @app.put("/api/faces/{mood}")
+    async def save_face(mood: str, body: dict[str, Any]) -> dict[str, Any]:
+        mood_or_404(mood)
+        if mood == "neutral":
+            raise HTTPException(422, "neutral is her resting face; it has no expression")
+        tuned[mood] = persona.expressions[mood] = tuned_look(body)
+        save_faces(config.faces_file, tuned, lip["saved"])
+        return face_view(mood)
+
+    @app.delete("/api/faces/{mood}")
+    async def reset_face(mood: str) -> dict[str, Any]:
+        mood_or_404(mood)
+        tuned.pop(mood, None)
+        persona.expressions[mood] = persona_faces[mood]
+        save_faces(config.faces_file, tuned, lip["saved"])
+        return face_view(mood)
+
+    def lip_settings(body: dict[str, Any]) -> LipSync:
+        try:
+            return LipSync.model_validate(body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/lip-sync/preview")
+    async def preview_lip_sync(body: dict[str, Any]) -> dict[str, bool]:
+        await hub.emit(lip_event(lip_settings(body)))
+        return {"ok": True}
+
+    @app.put("/api/lip-sync")
+    async def save_lip_sync(body: dict[str, Any]) -> dict[str, Any]:
+        lip["saved"] = lip_settings(body)
+        save_faces(config.faces_file, tuned, lip["saved"])
+        await hub.emit(lip_event(lip["saved"]))
+        return lip["saved"].model_dump()
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         await ws.accept()
         hub.clients.add(ws)
         await ws.send_text(json.dumps(await status()))
         await ws.send_text(json.dumps(live.status()))
+        await ws.send_text(json.dumps(lip_event(lip["saved"])))
         await assistant.send_briefs()
         try:
             while True:
@@ -222,6 +338,10 @@ def create_app(config: AppConfig) -> FastAPI:
                     assistant.talking_to_her(bool(msg.get("on")))
                 elif kind == "speaking":
                     assistant.own_speech(bool(msg.get("on")), str(msg.get("text", ""))[:2000])
+                elif kind == "avatar_info":
+                    names = msg.get("expressions")
+                    if isinstance(names, list):
+                        avatar_info["expressions"] = [str(n)[:64] for n in names[:200]]
         except WebSocketDisconnect:
             pass
         finally:

@@ -32,7 +32,7 @@ class OllamaConfig(BaseModel):
 
 class TtsConfig(BaseModel):
     engine: str = "kokoro"  # "kokoro" or "none" (text only)
-    model_path: Path = Path("models/kokoro-v1.0.onnx")
+    model_path: Path = Path("models/kokoro-v1.0-timed.onnx")
     voices_path: Path = Path("models/voices-v1.0.bin")
 
 
@@ -191,6 +191,9 @@ class AppConfig(BaseModel):
     briefs: BriefsConfig = BriefsConfig()
     state_file: Path = Path("data/state.json")
     persona_file: Path = Path("personas/juniper.yaml")
+    # Faces tuned for your avatar model in the face tuner; they override the
+    # persona's expressions: section. Git-ignored, like the model.
+    faces_file: Path = Path("data/avatar-faces.yaml")
     poll_seconds: float = 5.0
     history_turns: int = 12
     host: str = "127.0.0.1"
@@ -237,6 +240,7 @@ def load_config(path: Path) -> AppConfig:
     config.secretary_dir = resolve(config.secretary_dir)
     config.state_file = resolve(config.state_file)
     config.persona_file = resolve(config.persona_file)
+    config.faces_file = resolve(config.faces_file)
     config.tts.model_path = resolve(config.tts.model_path)
     config.tts.voices_path = resolve(config.tts.voices_path)
     config.stt.download_dir = resolve(config.stt.download_dir)

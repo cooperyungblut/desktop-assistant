@@ -10,7 +10,7 @@ Event types sent to the UI:
     status       {model: bool, tts: bool, stt: bool, persona: name}
     transcript   {text}         what push-to-talk heard ("" if nothing)
     readout      {brief: {id, type, date, display}}
-    say          {seq, text, audio: base64 WAV | None}     one sentence of speech
+    say          {seq, text, audio: base64 WAV | None, visemes: [[start, end, shape], ...]}
     expression   {mood, faces, talk_faces}   the avatar's face for what she says
     speech_done  {}             all speech for the current action has been sent
     reply_start  {id}
@@ -1299,7 +1299,7 @@ class Assistant:
             await self._say(sentence)
 
     async def _say(self, sentence: str) -> None:
-        audio = await self._speaker.synthesize(sentence, self.persona.voice)
+        audio, visemes = await self._speaker.synthesize_timed(sentence, self.persona.voice)
         self._seq += 1
         await self._emit(
             {
@@ -1307,5 +1307,6 @@ class Assistant:
                 "seq": self._seq,
                 "text": sentence,
                 "audio": base64.b64encode(audio).decode("ascii") if audio else None,
+                "visemes": visemes,  # mouth shapes over time, [] if the model can't tell
             }
         )

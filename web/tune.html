@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tune her faces</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { padding: 16px 20px 28px; max-width: 760px; margin: 0 auto; height: auto; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .lead { color: var(--muted); margin: 0 0 14px; }
+    .model { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .model .warn { color: var(--bad); }
+    .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; background: var(--panel); color: var(--ink); padding: 6px 12px; cursor: pointer; font: inherit; }
+    .seg button.on { background: var(--accent); color: var(--accent-ink); }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+    .card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .card header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .card h2 { font-size: 16px; margin: 0; text-transform: capitalize; flex: 1; }
+    .badge { font-size: 12px; color: var(--muted); }
+    .badge.dirty { color: var(--accent); font-weight: 600; }
+    .row { display: grid; grid-template-columns: 130px 1fr 44px; gap: 10px; align-items: center; font-size: 14px; }
+    .row.off { opacity: 0.45; }
+    .row.talk { margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+    .row output { text-align: right; font-variant-numeric: tabular-nums; }
+    input[type=range] { width: 100%; accent-color: var(--accent); }
+    .actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+    .actions button { font: inherit; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+    .actions button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .actions button:disabled { opacity: 0.4; cursor: default; }
+    code.yaml { flex: 1; font-size: 12px; color: var(--muted); overflow-x: auto; white-space: nowrap; }
+    .foot { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>Tune her faces</h1>
+  <p class="lead">Each mood is a mix of the model's expressions. Move a slider and she shows it
+    right away. Save to use it from her next reply; nothing restarts.</p>
+  <div class="model" id="model">Waiting for the avatar…</div>
+  <div class="bar">
+    <span>Preview as:</span>
+    <span class="seg" id="mode">
+      <button data-talking="0" class="on">Quiet</button>
+      <button data-talking="1">Talking</button>
+    </span>
+    <span class="foot" id="hint">"Talking" shows the weaker face she uses while speaking, with a moving mouth.</span>
+  </div>
+  <section class="card" id="mouth">
+    <header><h2>Mouth while talking</h2><span class="badge"></span></header>
+    <p class="foot" id="mouth-note"></p>
+    <div class="actions"><button class="primary save">Save</button><button class="reset">Back to default</button></div>
+  </section>
+  <div id="cards"></div>
+  <p class="foot">Saved to <code id="file"></code>, which only this PC uses (your model isn't in the repo either).
+    "Back to default" returns a mood to the persona file's face.</p>
+  <script type="module" src="js/tune.js"></script>
+</body>
+</html>

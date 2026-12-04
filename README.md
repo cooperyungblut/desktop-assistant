@@ -26,14 +26,17 @@ https://github.com/user-attachments/assets/f6dc1b93-f154-4ee3-8c28-ec2f78aa97e9
 
 - **Conversation**: a local model through Ollama (`gemma4:12b` by default),
   with the session's history, streamed token by token. Speech is Kokoro
-  text-to-speech, streamed sentence by sentence, with amplitude-based lip
-  sync on a VRM avatar (three.js + three-vrm).
+  text-to-speech, streamed sentence by sentence, with lip sync on a VRM
+  avatar (three.js + three-vrm): loudness opens the mouth, and Kokoro's
+  phoneme timings pick its shape (a, i, u, e, o, closed).
 - **Persona as config**: name, traits, speaking style, answer length,
   sampling settings and voice all live in a YAML file.
 - **Expressions**: the model opens each reply with a mood tag (`[happy]`,
   `[sad]`, …) that the app strips from the text and speech and turns into an
   eased VRM facial expression. The moods are fixed in code; how each one looks
-  is set per persona.
+  is set per persona, and a face tuner (tray > Tune her faces, or
+  `/tune.html`) dials each mood in on a new model with live sliders, no
+  restart.
 - **Voice input**: hold V to ask out loud, or click the mic button, talk, and
   pause (it sends after 2 s of silence). faster-whisper transcribes on the
   GPU (CPU works too), with names from the current brief as hints, and
@@ -172,7 +175,7 @@ Prerequisites: Python 3.11 or 3.12, [uv](https://docs.astral.sh/uv/),
 git clone https://github.com/cooperyungblut/desktop-assistant.git
 cd desktop-assistant
 uv sync --extra tts --extra stt --extra live   # Kokoro, Whisper, live notes
-uv run python scripts/download_models.py   # Kokoro model files (~340 MB)
+uv run python scripts/download_models.py   # Kokoro model files (~360 MB)
 ollama pull gemma4:12b              # or any chat model; set it in config.yaml
 Copy-Item config.example.yaml config.yaml
 # Save a VRM avatar as web/models/avatar.vrm (see web/models/README.md)

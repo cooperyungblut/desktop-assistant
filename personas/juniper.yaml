@@ -59,9 +59,9 @@ voice:
 # many smiles open the mouth and fight with lip sync.
 # Faces vary a lot between models: if one looks overdone, lower its weight or
 # try a mix. VRM 0.x models have no "surprised"; map it to another preset.
-# Try faces live in the browser console (F12), e.g.
-#   secretary.avatar.setFaces({ relaxed: 0.5, happy: 0.15 })
-# and secretary.avatar.expressionNames() lists what your model has.
+# Easiest: tune them live in the face tuner (tray > Tune her faces, or open
+# /tune.html). It saves to data/avatar-faces.yaml, which overrides this section
+# for your model, so a new avatar needs no edits here.
 expressions:
   neutral:   { preset: neutral, weight: 0 }
   happy:     { mix: { relaxed: 0.5, happy: 0.15 } }   # this model's own "happy" alone looked off
