@@ -116,18 +116,30 @@ def test_preview_and_avatar_info_over_the_websocket(tmp_path):
 
 def test_lip_sync_settings_preview_save_and_reload(tmp_path):
     client, config = make_client(tmp_path)
-    assert client.get("/api/faces").json()["lip_sync"] == {"strength": 1.0, "shapes": 1.0}
+    default = {
+        "strength": 1.0,
+        "shapes": 1.0,
+        "closed": 0.0,
+        "closed_talking": 0.0,
+        "closed_moods": 0.5,
+    }
+    assert client.get("/api/faces").json()["lip_sync"] == default
     with client.websocket_connect("/ws") as ws:
         while (e := ws.receive_json())["type"] != "lip_sync":
             pass
-        assert e == {"type": "lip_sync", "strength": 1.0, "shapes": 1.0}
+        assert e == {"type": "lip_sync", **default}
         client.post("/api/lip-sync/preview", json={"strength": 1.4, "shapes": 0.5})
         while (e := ws.receive_json())["type"] != "lip_sync":
             pass
         assert e["strength"] == 1.4
     assert client.put("/api/lip-sync", json={"strength": 3}).status_code == 422
-    assert client.put("/api/lip-sync", json={"strength": 1.2, "shapes": 0.8}).status_code == 200
+    assert client.put("/api/lip-sync", json={"closed": 1.5}).status_code == 422
+    saved = {"strength": 1.2, "shapes": 0.8, "closed": 0.8, "closed_talking": 0.6}
+    assert client.put("/api/lip-sync", json=saved).status_code == 200
     client.put("/api/faces/sad", json={"mix": {"sad": 0.3}})  # saving a face keeps lip sync
     again, _ = make_client(tmp_path)
-    assert again.get("/api/faces").json()["lip_sync"] == {"strength": 1.2, "shapes": 0.8}
-    assert "lip_sync: { strength: 1.2, shapes: 0.8 }" in config.faces_file.read_text()
+    assert again.get("/api/faces").json()["lip_sync"] == {**saved, "closed_moods": 0.5}
+    assert (
+        "lip_sync: { strength: 1.2, shapes: 0.8, closed: 0.8, closed_talking: 0.6, "
+        "closed_moods: 0.5 }" in config.faces_file.read_text()
+    )

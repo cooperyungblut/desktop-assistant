@@ -46,10 +46,30 @@ while talking** card:
 - **opening** scales how wide her mouth opens (1 = the default, up to 2).
 - **vowel shapes** blends between the old look (0, the `aa` shape for
   everything) and the full shapes (1).
+- **lips closed**, **closed between words** and **closed under moods** fix
+  teeth showing through parted lips (below).
 
-Moving a slider switches the preview to Talking, which steps through all
-five shapes. Save writes both settings to `data/avatar-faces.yaml`, next to
+Moving a slider switches the preview to Talking or Quiet, whichever the
+setting shows in. Save writes the settings to `data/avatar-faces.yaml`, next to
 the tuned moods.
 
 Mood expressions still damp the mouth while she talks, so a smile and lip
 sync don't stack. See `talk_scale` in the persona file.
+
+## Closed lips at rest
+
+Many models, VRoid ones included, rest with their lips slightly parted, so a
+line of teeth shows while she's quiet and between words. On VRoid models the
+`neutral` expression closes the lips, so the app can hold it underneath
+everything else:
+
+- **lips closed**: its weight while she's quiet (0 = off, the default).
+- **closed between words**: its weight while she talks. It lets go as her
+  mouth opens, so words aren't muffled, and comes back in the pauses.
+- **closed under moods**: how much of it stays while a mood is showing
+  (0 = the mood's own mouth, 1 = all of it). Pick a mood in the tuner to
+  check this one.
+
+Blinking and lip sync aren't blocked by it. If your model's `neutral` changes
+more than the lips, keep these low, or edit `neutral` in VRoid Studio
+(Mouth Inside > Closed is another way to hide the teeth there).

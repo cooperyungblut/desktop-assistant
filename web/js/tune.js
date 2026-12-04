@@ -197,9 +197,10 @@ for (const b of $("mode").querySelectorAll("button")) {
   };
 }
 
-// Lip sync: how wide her mouth opens and how much it changes shape per vowel.
-// Moving these switches the preview to Talking, since that's when they show.
-const LIP_DEFAULT = { strength: 1, shapes: 1 };
+// Lip sync: how wide her mouth opens, how much it changes shape per vowel, and
+// how firmly her lips close at rest. Moving a slider switches the preview to
+// Talking or Quiet, whichever it shows in.
+const LIP_DEFAULT = { strength: 1, shapes: 1, closed: 0, closed_talking: 0, closed_moods: 0.5 };
 function mouthCard(saved, shapesAvailable) {
   const el = $("mouth");
   const m = { saved: { ...saved }, now: { ...saved } };
@@ -211,10 +212,16 @@ function mouthCard(saved, shapesAvailable) {
   const rows = {
     strength: slider(el, "opening", m.now.strength, (v) => set("strength", v)),
     shapes: slider(el, "vowel shapes", m.now.shapes, (v) => set("shapes", v)),
+    closed: slider(el, "lips closed", m.now.closed, (v) => set("closed", v, false)),
+    closed_talking: slider(el, "closed between words", m.now.closed_talking, (v) => set("closed_talking", v)),
+    closed_moods: slider(el, "closed under moods", m.now.closed_moods, (v) => set("closed_moods", v, false)),
   };
   rows.strength.row.querySelector("input").max = 2;
   rows.strength.row.title = "How wide her mouth opens for a given loudness (1 = as before).";
   rows.shapes.row.title = "0 = the open \"a\" for every sound (the old look); 1 = full vowel shapes.";
+  rows.closed.row.title = "Holds the model's \"neutral\" face while she's quiet, which closes parted lips on VRoid models (0 = off).";
+  rows.closed_talking.row.title = "The same while she talks: it closes her lips between words and lets go as her mouth opens.";
+  rows.closed_moods.row.title = "How much of it stays while a mood is showing (0 = the mood's own mouth, 1 = all of it). Pick a mood above to check.";
   el.append(actions);
   const save = actions.querySelector(".save"), reset = actions.querySelector(".reset");
   const badge = el.querySelector(".badge");
@@ -226,18 +233,18 @@ function mouthCard(saved, shapesAvailable) {
     save.disabled = !dirty;
     reset.disabled = !dirty && isDefault;
   };
-  const lipPreview = () => {
-    talkingMode(true);
+  const lipPreview = (talk) => {
+    talkingMode(talk);
     fetch("/api/lip-sync/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m.now) });
   };
-  function set(key, v) { m.now[key] = v; refreshMouth(); lipPreview(); }
+  function set(key, v, talk = true) { m.now[key] = v; refreshMouth(); lipPreview(talk); }
   save.onclick = async () => {
     const r = await fetch("/api/lip-sync", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m.now) });
     if (r.ok) { m.saved = await r.json(); m.now = { ...m.saved }; refreshMouth(); }
   };
   reset.onclick = () => {
     m.now = { ...LIP_DEFAULT };
-    rows.strength.set(1); rows.shapes.set(1);
+    for (const [k, v] of Object.entries(LIP_DEFAULT)) rows[k].set(v);
     save.onclick();
   };
   refreshMouth();
