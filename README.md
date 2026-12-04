@@ -33,7 +33,9 @@ https://github.com/user-attachments/assets/f6dc1b93-f154-4ee3-8c28-ec2f78aa97e9
 - **Expressions**: the model opens each reply with a mood tag (`[happy]`,
   `[sad]`, …) that the app strips from the text and speech and turns into an
   eased VRM facial expression. The moods are fixed in code; how each one looks
-  is set per persona.
+  is set per persona, and a face tuner (tray > Tune her faces, or
+  `/tune.html`) dials each mood in on a new model with live sliders, no
+  restart.
 - **Voice input**: hold V to ask out loud, or click the mic button, talk, and
   pause (it sends after 2 s of silence). faster-whisper transcribes on the
   GPU (CPU works too), with names from the current brief as hints, and

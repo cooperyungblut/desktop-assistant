@@ -25,7 +25,7 @@ const DESKTOP = params.has("desktop");
 const idleFps = params.has("fps") ? Number(params.get("fps")) || 0 : DESKTOP ? 30 : 0;
 
 const avatar = new Avatar($("avatar"), { idleFps });
-avatar.load("models/avatar.vrm").catch((err) => {
+avatar.load("models/avatar.vrm").then(sendAvatarInfo, (err) => {
   console.warn(err);
   els.note.hidden = false;
   els.note.textContent =
@@ -44,9 +44,42 @@ function relaxSoon(ms = RELAX_AFTER_MS) {
   relaxTimer = setTimeout(() => avatar.setExpression("neutral"), ms);
 }
 
+// Face tuner previews. "Talking" moves the mouth in a speech-like rhythm so
+// the talking strength can be judged against lip sync without real audio.
+const PREVIEW_IDLE_MS = 120000;
+let previewTimer = null;
+let previewWobble = null;
+function previewTalking(on) {
+  if (on && !previewWobble) {
+    const t0 = performance.now();
+    previewWobble = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      avatar.mouth = Math.max(0, Math.sin(t * 17)) * (0.55 + 0.45 * Math.sin(t * 4.1));
+    }, 33);
+  } else if (!on) {
+    stopWobble();
+  }
+  avatar.talking = !!on;
+}
+function stopWobble() {
+  if (!previewWobble) return;
+  clearInterval(previewWobble);
+  previewWobble = null;
+  avatar.mouth = 0;
+}
+function endPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = null;
+  if (player.busy) return; // real speech took over; its own face stays
+  previewTalking(false);
+  avatar.setExpression("neutral");
+}
+
 const player = new SpeechPlayer({
   onLevel: (v) => { avatar.mouth = v; },
   onSentence: (text) => {
+    stopWobble(); // a face preview was running: real lip sync takes over
+    clearTimeout(previewTimer);
     holdMood();
     avatar.talking = true;
     els.caption.textContent = text;
@@ -99,11 +132,15 @@ const replies = new Map(); // reply id -> chat bubble
 
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => setDot("dot-link", true);
+  ws.onopen = () => { setDot("dot-link", true); sendAvatarInfo(); };
   ws.onclose = () => { setDot("dot-link", false); setTimeout(connect, 2000); };
   ws.onmessage = (e) => handle(JSON.parse(e.data));
 }
 const send = (msg) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
+// The face tuner lists which expressions this model has.
+function sendAvatarInfo() {
+  if (avatar.vrm) send({ type: "avatar_info", expressions: avatar.expressionNames() });
+}
 
 const handlers = {
   status(e) {
@@ -146,6 +183,16 @@ const handlers = {
     morePending = true;
     avatar.setFaces(e.faces, e.talk_faces);
   },
+  // The face tuner (tune.html) showing a face it hasn't saved yet.
+  face_preview(e) {
+    if (player.busy) return; // she's really speaking: don't fight her face
+    holdMood();
+    avatar.setFaces(e.faces, e.talk_faces);
+    previewTalking(e.talking);
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(endPreview, PREVIEW_IDLE_MS); // tuner closed without saying so
+  },
+  face_preview_end() { endPreview(); },
   speech_done() {
     morePending = false;
     if (!player.busy) { avatar.talking = false; relaxSoon(); }

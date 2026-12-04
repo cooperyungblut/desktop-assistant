@@ -308,6 +308,7 @@ function buildTrayMenu() {
     { label: win?.isVisible() ? "Hide" : "Show", ...keyFor("hide"), click: toggleVisible },
     { type: "separator" },
     { label: "Open full page in browser (chat, brief)", click: () => shell.openExternal(URL_TO_LOAD.replace(/[?].*/, "")) },
+    { label: "Tune her faces…", click: openFaceTuner },
     { label: "Reload", click: () => win?.reload() },
     { label: "Developer tools", click: () => win?.webContents.openDevTools({ mode: "detach" }) },
     { label: "GPU report", click: openGpuReport },
@@ -315,6 +316,19 @@ function buildTrayMenu() {
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]));
+}
+
+// Sliders per mood that preview on her live (web/tune.html). One window at a time.
+let tuner = null;
+function openFaceTuner() {
+  if (tuner) { tuner.show(); tuner.focus(); return; }
+  tuner = new BrowserWindow({
+    width: 640, height: 820, title: "Tune her faces", autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
+  tuner.on("closed", () => { tuner = null; });
+  tuner.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  tuner.loadURL(new URL("tune.html", URL_TO_LOAD).href);
 }
 
 function openGpuReport() {

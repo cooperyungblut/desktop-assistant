@@ -1,0 +1,84 @@
+"""Tuned avatar faces, saved apart from the persona.
+
+How a mood looks depends on the avatar model, not on who she is: a VRoid
+"happy" and another model's "happy" can be very different faces. So faces
+tuned in the face tuner (web/tune.html) go to a local file (default
+data/avatar-faces.yaml, git-ignored like the model itself) that sits on top
+of the persona file's expressions: section. Only the moods you saved are in
+it; "Back to default" removes a mood again.
+
+The file uses the persona's expression format:
+
+    expressions:
+      happy: { mix: { relaxed: 0.5, happy: 0.15 }, talk_scale: 0.5 }
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import yaml
+from pydantic import ValidationError
+
+from .expressions import EMOTIONS
+from .fileutil import atomic_write_text
+from .persona import Expression
+
+log = logging.getLogger(__name__)
+
+
+def load_faces(path: Path) -> dict[str, Expression]:
+    """The saved faces, or nothing if the file is missing or unreadable."""
+    if not path.exists():
+        return {}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        entries = raw.get("expressions") or {}
+        faces = {}
+        for mood, look in entries.items():
+            if mood not in EMOTIONS:
+                log.warning("%s: unknown mood %r skipped", path.name, mood)
+                continue
+            faces[mood] = Expression.model_validate(look)
+        return faces
+    except (OSError, yaml.YAMLError, AttributeError, ValidationError) as exc:
+        log.warning("Ignoring tuned faces in %s: %s", path, exc)
+        return {}
+
+
+def to_yaml(faces: dict[str, Expression]) -> str:
+    """The faces as an expressions: section, ready to save or paste into a persona."""
+    lines = ["expressions:"]
+    for mood in EMOTIONS:
+        if mood in faces:
+            lines.append(f"  {mood}: {flow(faces[mood])}")
+    return "\n".join(lines) + "\n"
+
+
+def flow(look: Expression) -> str:
+    """One expression as a one-line YAML mapping, like the persona file uses."""
+    parts = []
+    if look.mix is not None:
+        mix = ", ".join(f"{k}: {_num(v)}" for k, v in look.mix.items() if v > 0)
+        parts.append(f"mix: {{ {mix} }}")
+    else:
+        parts.append(f"preset: {look.preset}, weight: {_num(look.weight)}")
+    if look.talk_scale != 0.5:
+        parts.append(f"talk_scale: {_num(look.talk_scale)}")
+    if look.talk_weight is not None:
+        parts.append(f"talk_weight: {_num(look.talk_weight)}")
+    return "{ " + ", ".join(parts) + " }"
+
+
+def save_faces(path: Path, faces: dict[str, Expression]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = (
+        "# Faces tuned for this avatar model in the face tuner (tray > Tune her faces).\n"
+        "# These override the persona file's expressions: section. Safe to edit or delete.\n"
+    )
+    atomic_write_text(path, header + to_yaml(faces))
+
+
+def _num(v: float) -> str:
+    return f"{round(v, 3):g}"

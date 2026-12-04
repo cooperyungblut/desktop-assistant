@@ -15,6 +15,9 @@ briefs:
 
 state_file: data/state.json
 persona_file: personas/juniper.yaml
+# Faces tuned for your avatar in the face tuner (tray > Tune her faces).
+# They override the persona's expressions: section; git-ignored like the model.
+faces_file: data/avatar-faces.yaml
 
 # Google Drive for Desktop doesn't reliably raise file events, so the app polls.
 poll_seconds: 5

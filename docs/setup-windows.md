@@ -146,6 +146,9 @@ Your `config.yaml` doesn't need an `stt:` section; the defaults are the ones in
    **Check:** the face eases in and back out. If one looks overdone, lower its
    `weight` in the persona file, or use a `mix:` (see the comments there), and
    restart the app (Ctrl+C, then start it again).
+   Easier now: the face tuner (tray > **Tune her faces**, or `/tune.html` in the
+   browser) has a slider per expression for each mood, previews on her live
+   (quiet or talking), and saves to `data/avatar-faces.yaml` with no restart.
 5. Ask a few questions out loud or typed: say hello, ask about a rejection in
    the brief, ask something good.
    **Check:** she answers a hello warmly in a few words before any facts, her
